@@ -563,11 +563,13 @@ function shiftWeek(dir){
 function t2m(t){const [h,m]=t.split(':').map(Number);return h*60+m;}
 function renderCal(){
   const g=document.getElementById('cal-grid');
-  if(calMode==='day'){
+    if(calMode==='day'){
     g.className='cal-grid-day';
     const dn=['Søndag','Mandag','Tirsdag','Onsdag','Torsdag','Fredag','Lørdag'];
     const ds=fmtDate(curDay),isFri=curDay.getDay()===5;
-    document.getElementById('week-lbl').textContent=dn[curDay.getDay()]+' '+curDay.toLocaleDateString('da-DK');
+    const wn=getWeekNo(curDay);fillWeekJump(curDay.getFullYear(),wn);
+    document.getElementById('week-lbl').textContent='Uge '+wn+' · '+dn[curDay.getDay()]+' '+curDay.toLocaleDateString('da-DK');
+
     let html='<div class="cal-hd">Tid</div>'+BAYS.map(b=>`<div class="cal-hd">${b}</div>`).join('');
     SLOTS.forEach(slot=>{
       html+=`<div class="cal-time">${slot}</div>`;
@@ -753,8 +755,7 @@ function bkToInv(){
   const b=DB.bookings.find(x=>x.id===id);if(!b)return;
   const c=DB.customers.find(x=>x.id===b.custId);
   const no='2026-'+String(DB.nextInv++).padStart(3,'0');
-  DB.invoices.unshift({id:'i'+Date.now(),no,date:fmtDate(new Date()),custId:b.custId,discPct:c&&c.club?DB.settings.disc:0,status:'Kladde',lines:JSON.parse(JSON.stringify(b.lines||[]))});
-  b.status='Færdig';
+    DB.invoices.unshift({id:'i'+Date.now(),no,date:fmtDate(new Date()),bkId:b.id,custId:b.custId,discPct:c&&c.club?DB.settings.disc:0,status:'Kladde',lines:JSON.parse(JSON.stringify(b.lines||[]))});
   saveDB();closeM('bk-modal');showTab('inv');
 }
 
@@ -806,9 +807,17 @@ function renderInv(){
       <td><b>${inv.no}</b></td><td>${inv.date}</td>
       <td>${c.name}<div style="font-size:11px;color:var(--mut)">${c.vmodel} · ${c.vreg}</div></td>
       <td><b>${kr(tot)}</b></td><td>${inv.status}</td>
-      <td><button class="btn-p" onclick="printInv('${inv.id}')">Udskriv / PDF</button></td>
+      <td class="row" style="gap:6px">
+        <button class="btn-p" onclick="printInv('${inv.id}')">Udskriv / PDF</button>
+        <button class="btn-d" onclick="delInv('${inv.id}')">Slet</button>
+      </td>
     </tr>`;
   }).join('');
+}
+function delInv(id){
+  if(!confirm('Slet denne faktura?'))return;
+  DB.invoices=DB.invoices.filter(x=>x.id!==id);
+  saveDB();renderInv();
 }
 function openInvModal(){
   const c=DB.customers[0];if(!c)return alert('Opret en kunde først');
@@ -816,13 +825,25 @@ function openInvModal(){
   DB.invoices.unshift({id:'i'+Date.now(),no,date:fmtDate(new Date()),custId:c.id,discPct:c.club?DB.settings.disc:0,status:'Kladde',lines:[{desc:DB.tasks[0]?.name||'Værkstedstime',qty:1,price:DB.tasks[0]?.price||695}]});
   saveDB();renderInv();
 }
-function printInv(id){
+async function printInv(id){
   const inv=DB.invoices.find(x=>x.id===id);if(!inv)return;
   const c=DB.customers.find(x=>x.id===inv.custId)||{name:'',adr:'',vmodel:'',vreg:''};
   const s=DB.settings;
   const sub=(inv.lines||[]).reduce((sum,l)=>sum+l.qty*l.price,0);
   const disc=sub*((inv.discPct||0)/100);
   const net=sub-disc,vat=net*0.25,tot=net+vat;
+  let bilagHtml='';
+  if(inv.bkId){
+    try{
+      const snap=await firebase.firestore().collection('vaerksted_rapporter').where('bkId','==',inv.bkId).get();
+      const scans=snap.docs.map(d=>d.data()).sort((a,b)=>(a.ts||0)-(b.ts||0));
+      bilagHtml=scans.map(sc=>`
+        <div style="page-break-before:always;padding-top:10px">
+          <h3 style="border-bottom:1px solid #0f172a;padding-bottom:6px;margin-bottom:12px">Bilag: ${sc.type} (${sc.date}) – ${c.vmodel} · ${c.vreg}</h3>
+          <img src="${sc.img}" style="max-width:100%;max-height:24cm;object-fit:contain">
+        </div>`).join('');
+    }catch(e){console.error(e);}
+  }
   document.getElementById('print-area').innerHTML=`
     <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:20px">
       <div>${s.logo?`<img src="${s.logo}" style="max-height:60px;margin-bottom:6px"><br>`:''}<h2>${s.co}</h2><div>${s.adr} · CVR: ${s.cvr}</div></div>
@@ -838,9 +859,10 @@ function printInv(id){
       ${disc?`Klubrabat (${inv.discPct}%): -${kr(disc)}<br>`:''}
       Moms (25%): ${kr(vat)}<br>
       <b style="font-size:17px">At betale inkl. moms: ${kr(tot)}</b>
-    </div>`;
-  window.print();
+    </div>${bilagHtml}`;
+  setTimeout(()=>window.print(),300);
 }
+
 
 /* INDSTILLINGER, BRUGERE & LOGO */
 function renderSet(){
