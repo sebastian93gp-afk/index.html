@@ -269,6 +269,19 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <div id="bk-totals" style="text-align:right;margin-top:8px;font-weight:700"></div>
     <label>Noter til tekniker</label>
     <textarea id="bk-notes" rows="2"></textarea>
+        <div id="bk-scan-box" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--bdr)">
+      <label style="margin-top:0">Scannede rapporter (Gas- & Fugttest)</label>
+      <div class="row" style="margin-bottom:6px">
+        <select id="scan-type" style="flex:1">
+          <option value="Gastest">Gastest</option>
+          <option value="Fugttest">Fugttest</option>
+          <option value="Eftersyn / Andet">Eftersyn / Andet</option>
+        </select>
+        <button type="button" class="btn-p" onclick="document.getElementById('scan-file').click()">📷 Scan / Tag billede</button>
+      </div>
+      <div id="bk-scans" style="font-size:12px;color:var(--mut)"></div>
+        </div>
+    
     <div id="bk-meta" style="font-size:11px;color:var(--mut);margin-top:6px"></div>
     <div class="row between" style="margin-top:14px">
       <div class="row">
@@ -310,7 +323,17 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     </div>
   </div>
 </div>
-
+<input type="file" id="scan-file" accept="image/*" capture="environment" class="hidden" onchange="uploadScan(this)">
+<div id="img-modal" class="modal-bg hidden" onclick="closeM('img-modal')">
+  <div class="modal" style="max-width:820px;text-align:center" onclick="event.stopPropagation()">
+    <div class="row between" style="margin-bottom:10px">
+      <h3 id="img-title">Rapport</h3>
+      <button class="btn-s" onclick="closeM('img-modal')">✕ Luk</button>
+    </div>
+    <img id="img-view" style="max-width:100%;max-height:75vh;border:1px solid var(--bdr);border-radius:6px">
+  </div>
+</div>
+  
 <!-- PRINT AREA -->
 <div id="print-area"></div>
 
@@ -629,6 +652,9 @@ function openBkModal(id,defDate,defStart,defBay){
   document.querySelectorAll('#bk-modal input,#bk-modal select,#bk-modal textarea').forEach(el=>el.disabled=isTab);
   showCustCard('bk-cust','bk-cinfo');
   renderBkLines();
+  document.getElementById('scan-type').disabled=false;
+  loadBkScans(b?b.id:'');
+  
   document.getElementById('bk-modal').classList.remove('hidden');
 }
 function showCustCard(selId,boxId){
@@ -879,6 +905,7 @@ function exportData(){
 function resetDemo(){if(confirm('Nulstil alt til eksempeldata?')){DB=defaultDB();saveDB();applyBrand();renderSet();renderQuickLogin();}}
 function closeM(id){document.getElementById(id).classList.add('hidden');}
 
+/* SCANNING AF RAPPORTER */
 loadDB();
 </script>
 </body>
