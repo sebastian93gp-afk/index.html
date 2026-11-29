@@ -15,6 +15,7 @@ button{cursor:pointer;border:none;border-radius:6px;font-weight:600;font-size:13
 .btn-d{background:#fee2e2;color:var(--err)}.btn-d:hover{background:#fecaca}
 .btn-ok{background:var(--ok);color:#fff}
 input,select,textarea{width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;background:#fff}
+input:disabled,select:disabled,textarea:disabled{background:#f8fafc;color:var(--txt);opacity:1}
 label{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:8px 0 4px}
 /* Login */
 #login-view{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--dark);padding:16px}
@@ -88,7 +89,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <p style="text-align:center;font-size:11px;color:var(--mut);margin:16px 0 6px;font-weight:700">HURTIG-LOGIN TIL TEST (KLIK PÅ EN ROLLE)</p>
       <button class="quick-btn" onclick="quickLogin('admin')"><div><b>Mads (Værkfører)</b><div style="font-size:11px;color:var(--mut)">Fuld adgang: Kalender, Kunder, Faktura, Logo</div></div><span class="badge b-admin">VÆRKFØRER</span></button>
       <button class="quick-btn" onclick="quickLogin('sales')"><div><b>Peter (Sælger)</b><div style="font-size:11px;color:var(--mut)">Booker tider, opretter kunder & vogne</div></div><span class="badge b-sales">SÆLGER</span></button>
-      <button class="quick-btn" onclick="quickLogin('tablet')"><div><b>Værksted (Tablet)</b><div style="font-size:11px;color:var(--mut)">Ser plan, udfylder arbejdskort & status</div></div><span class="badge b-tab">TABLET</span></button>
+      <button class="quick-btn" onclick="quickLogin('tablet')"><div><b>Værksted (Tablet)</b><div style="font-size:11px;color:var(--mut)">Kun visning af kalender & bookinger (intet kundekartotek)</div></div><span class="badge b-tab">TABLET</span></button>
     </div>
   </div>
 </div>
@@ -102,7 +103,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     </div>
     <nav>
       <button id="nav-cal" class="active" onclick="showTab('cal')">Kalender</button>
-      <button id="nav-cust" onclick="showTab('cust')">Kundekartotek</button>
+      <button id="nav-cust" data-not-tablet="1" onclick="showTab('cust')">Kundekartotek</button>
       <button id="nav-inv" data-admin="1" onclick="showTab('inv')">Fakturaer</button>
       <button id="nav-set" data-admin="1" onclick="showTab('set')">Prisliste & Indstillinger</button>
     </nav>
@@ -213,8 +214,10 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <div><label>Starttid</label><select id="bk-start"></select></div>
       <div><label>Sluttid</label><select id="bk-end"></select></div>
     </div>
-    <label>Kunde</label>
-    <select id="bk-cust" onchange="showCustCard('bk-cust','bk-cinfo')"></select>
+    <div id="bk-cust-wrap">
+      <label>Kunde</label>
+      <select id="bk-cust" onchange="showCustCard('bk-cust','bk-cinfo')"></select>
+    </div>
     <div id="bk-cinfo" class="info-box hidden"></div>
     <div class="grid2">
       <div><label>Status</label>
@@ -227,13 +230,15 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       </div>
       <div><label>Kort titel / Opgave</label><input id="bk-desc" placeholder="fx Gastest + Fugttest"></div>
     </div>
-    <label>Tilføj fra fast prisliste til arbejdskort</label>
-    <div class="row">
-      <select id="bk-task-sel" style="flex:2"></select>
-      <button class="btn-s" onclick="addBkLineFromTask()">+ Tilføj opgave</button>
+    <div id="bk-task-row">
+      <label>Tilføj fra fast prisliste til arbejdskort</label>
+      <div class="row">
+        <select id="bk-task-sel" style="flex:2"></select>
+        <button class="btn-s" onclick="addBkLineFromTask()">+ Tilføj opgave</button>
+      </div>
     </div>
     <table style="margin-top:8px">
-      <thead><tr><th>Beskrivelse</th><th style="width:65px">Antal</th><th style="width:95px">Pris</th><th style="width:35px"></th></tr></thead>
+      <thead><tr><th>Beskrivelse</th><th style="width:65px">Antal</th><th id="th-price" style="width:95px">Pris</th><th id="th-del" style="width:35px"></th></tr></thead>
       <tbody id="bk-lines"></tbody>
     </table>
     <div id="bk-totals" style="text-align:right;margin-top:8px;font-weight:700"></div>
@@ -246,8 +251,8 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
         <button id="bk-inv-btn" class="btn-ok hidden" onclick="bkToInv()">Opret faktura</button>
       </div>
       <div class="row">
-        <button class="btn-s" onclick="closeM('bk-modal')">Annuller</button>
-        <button class="btn-p" onclick="saveBk()">Gem booking</button>
+        <button class="btn-s" onclick="closeM('bk-modal')">Luk</button>
+        <button id="bk-save-btn" class="btn-p" onclick="saveBk()">Gem booking</button>
       </div>
     </div>
   </div>
@@ -292,9 +297,8 @@ const USERS={
   tablet:{name:'Værksted (Tablet)',email:'tablet@vaerksted.dk',role:'tablet',lbl:'Tablet'}
 };
 const TIMES=[];
-for(let h=6;h<=14;h++){TIMES.push(pad(h)+':00');if(h<14||h===14)TIMES.push(pad(h)+':30');}
-// 06:00 til 14:30 -> fjern 14:30 som start? Nej behold 06:00..14:30 (18 punkter, 17 slots)
-const SLOTS=TIMES.slice(0,-1); // 06:00 .. 14:00 (hver slot = 30 min)
+for(let h=6;h<=14;h++){TIMES.push(pad(h)+':00');if(h<=14)TIMES.push(pad(h)+':30');}
+const SLOTS=TIMES.slice(0,-1);
 
 let DB,USER=null,weekStart=getMonday(new Date()),curLines=[];
 
@@ -365,15 +369,17 @@ function startSession(u){
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
   document.getElementById('usr-info').textContent=u.name;
-  const isAdm=u.role==='admin';
+  const isAdm=u.role==='admin',isTab=u.role==='tablet';
   document.querySelectorAll('[data-admin="1"]').forEach(el=>el.classList.toggle('hidden',!isAdm));
-  document.getElementById('btn-new-bk').classList.toggle('hidden',u.role==='tablet');
+  document.querySelectorAll('[data-not-tablet="1"]').forEach(el=>el.classList.toggle('hidden',isTab));
+  document.getElementById('btn-new-bk').classList.toggle('hidden',isTab);
   showTab('cal');
 }
 function logout(){USER=null;document.getElementById('app-view').classList.add('hidden');document.getElementById('login-view').classList.remove('hidden');}
 
 /* TABS */
 function showTab(t){
+  if(USER&&USER.role==='tablet'&&t!=='cal')t='cal';
   ['cal','cust','inv','set'].forEach(x=>{
     document.getElementById('tab-'+x).classList.toggle('hidden',x!==t);
     const nb=document.getElementById('nav-'+x);if(nb)nb.classList.toggle('active',x===t);
@@ -394,7 +400,7 @@ function renderCal(){
   const bayF=document.getElementById('bay-filter').value;
   let html='<div class="cal-hd">Tid</div>';
   dates.forEach((d,i)=>html+=`<div class="cal-hd">${days[i]}<div style="font-size:11px;font-weight:400;color:var(--mut)">${d.getDate()}/${d.getMonth()+1}</div></div>`);
-  SLOTS.forEach((slot,si)=>{
+  SLOTS.forEach(slot=>{
     html+=`<div class="cal-time">${slot}</div>`;
     dates.forEach((d,di)=>{
       const ds=fmtDate(d);
@@ -430,13 +436,15 @@ function fillTimeSelects(){
   e.innerHTML=TIMES.slice(1).map(t=>`<option>${t}</option>`).join('');
 }
 function openBkModal(id,defDate,defStart){
+  const isTab=USER.role==='tablet';
+  if(isTab&&!id)return;
   fillTimeSelects();
   document.getElementById('bk-err').classList.add('hidden');
   document.getElementById('bk-cust').innerHTML='<option value="">-- Vælg kunde --</option>'+DB.customers.map(c=>`<option value="${c.id}">${c.name} (${c.vmodel} · ${c.vreg})</option>`).join('');
   document.getElementById('bk-task-sel').innerHTML=DB.tasks.map(t=>`<option value="${t.id}">${t.name} (${kr(t.price)})</option>`).join('');
   const b=id?DB.bookings.find(x=>x.id===id):null;
   document.getElementById('bk-id').value=b?b.id:'';
-  document.getElementById('bk-title').textContent=b?'Arbejdskort & Booking':'Ny booking';
+  document.getElementById('bk-title').textContent=isTab?'Bookingdetaljer (Kun visning)':(b?'Arbejdskort & Booking':'Ny booking');
   document.getElementById('bk-date').value=b?b.date:(defDate||fmtDate(weekStart));
   document.getElementById('bk-bay').value=b?b.bay:'Plads 1';
   document.getElementById('bk-start').value=b?b.start:(defStart||'07:00');
@@ -448,8 +456,15 @@ function openBkModal(id,defDate,defStart){
   document.getElementById('bk-notes').value=b?b.notes:'';
   document.getElementById('bk-meta').textContent=b?`Oprettet af: ${b.createdBy||'Ukendt'}`:`Oprettes af: ${USER.name}`;
   curLines=b?JSON.parse(JSON.stringify(b.lines||[])):[];
+  document.getElementById('bk-cust-wrap').classList.toggle('hidden',isTab);
+  document.getElementById('bk-task-row').classList.toggle('hidden',isTab);
+  document.getElementById('th-price').classList.toggle('hidden',isTab);
+  document.getElementById('th-del').classList.toggle('hidden',isTab);
+  document.getElementById('bk-totals').classList.toggle('hidden',isTab);
+  document.getElementById('bk-save-btn').classList.toggle('hidden',isTab);
   document.getElementById('bk-del-btn').classList.toggle('hidden',!b||USER.role!=='admin');
   document.getElementById('bk-inv-btn').classList.toggle('hidden',!b||USER.role!=='admin');
+  document.querySelectorAll('#bk-modal input,#bk-modal select,#bk-modal textarea').forEach(el=>el.disabled=isTab);
   showCustCard('bk-cust','bk-cinfo');
   renderBkLines();
   document.getElementById('bk-modal').classList.remove('hidden');
@@ -459,9 +474,13 @@ function showCustCard(selId,boxId){
   const box=document.getElementById(boxId);
   const c=DB.customers.find(x=>x.id===cid);
   if(!c){box.classList.add('hidden');return;}
-  box.innerHTML=`<b>${c.name}</b> ${c.club?'<span class="club-tag">KLUBMEDLEM (-'+DB.settings.disc+'%)</span>':''}<br>
-    Tlf: ${c.phone} · ${c.email}<br>
-    <b>Fast vogn:</b> ${c.vmodel} (${c.vyear}) · Reg: <b>${c.vreg}</b> · Stel: ${c.vvin||'-'}`;
+  if(USER&&USER.role==='tablet'){
+    box.innerHTML=`<b>Kunde:</b> ${c.name}<br><b>Vogn:</b> ${c.vmodel} (${c.vyear}) · Reg: <b>${c.vreg}</b>`;
+  }else{
+    box.innerHTML=`<b>${c.name}</b> ${c.club?'<span class="club-tag">KLUBMEDLEM (-'+DB.settings.disc+'%)</span>':''}<br>
+      Tlf: ${c.phone} · ${c.email}<br>
+      <b>Fast vogn:</b> ${c.vmodel} (${c.vyear}) · Reg: <b>${c.vreg}</b> · Stel: ${c.vvin||'-'}`;
+  }
   box.classList.remove('hidden');
   renderBkLines();
 }
@@ -473,13 +492,17 @@ function addBkLineFromTask(){
   renderBkLines();
 }
 function renderBkLines(){
+  const isTab=USER&&USER.role==='tablet';
   const tb=document.getElementById('bk-lines');
-  tb.innerHTML=curLines.map((l,i)=>`<tr>
-    <td><input value="${l.desc}" onchange="curLines[${i}].desc=this.value"></td>
-    <td><input type="number" min="1" value="${l.qty}" onchange="curLines[${i}].qty=Number(this.value);renderBkLines()"></td>
-    <td><input type="number" value="${l.price}" onchange="curLines[${i}].price=Number(this.value);renderBkLines()"></td>
-    <td><button class="btn-d" style="padding:4px 7px" onclick="curLines.splice(${i},1);renderBkLines()">✕</button></td>
-  </tr>`).join('');
+  tb.innerHTML=curLines.map((l,i)=>isTab
+    ?`<tr><td>${l.desc}</td><td>${l.qty}</td></tr>`
+    :`<tr>
+      <td><input value="${l.desc}" onchange="curLines[${i}].desc=this.value"></td>
+      <td><input type="number" min="1" value="${l.qty}" onchange="curLines[${i}].qty=Number(this.value);renderBkLines()"></td>
+      <td><input type="number" value="${l.price}" onchange="curLines[${i}].price=Number(this.value);renderBkLines()"></td>
+      <td><button class="btn-d" style="padding:4px 7px" onclick="curLines.splice(${i},1);renderBkLines()">✕</button></td>
+    </tr>`).join('');
+  if(isTab)return;
   const c=DB.customers.find(x=>x.id===document.getElementById('bk-cust').value);
   const sub=curLines.reduce((s,l)=>s+(l.qty*l.price),0);
   const disc=c&&c.club?sub*(DB.settings.disc/100):0;
@@ -487,6 +510,7 @@ function renderBkLines(){
   document.getElementById('bk-totals').innerHTML=`Subtotal: ${kr(sub)}${disc?` · Klubrabat: -${kr(disc)}`:''} · <b>Inkl. 25% moms: ${kr(tot)}</b>`;
 }
 function saveBk(){
+  if(USER.role==='tablet')return;
   const err=document.getElementById('bk-err');err.classList.add('hidden');
   const id=document.getElementById('bk-id').value;
   const date=document.getElementById('bk-date').value;
@@ -499,7 +523,6 @@ function saveBk(){
   if(dow===0||dow===6){err.textContent='Værkstedet holder lukket i weekenden (Man–Fre).';err.classList.remove('hidden');return;}
   if(t2m(end)<=t2m(start)){err.textContent='Sluttid skal være efter starttid.';err.classList.remove('hidden');return;}
   if(dow===5 && t2m(end)>t2m('13:00')){err.textContent='Fredag lukker værkstedet kl. 13:00.';err.classList.remove('hidden');return;}
-  // Hård dobbeltbooking-lås
   const clash=DB.bookings.find(b=>b.id!==id && b.date===date && b.bay===bay && t2m(start)<t2m(b.end) && t2m(end)>t2m(b.start));
   if(clash){err.textContent=`Tidsrummet er allerede BOOKET på ${bay} (${clash.start}–${clash.end}). Vælg anden tid eller plads.`;err.classList.remove('hidden');return;}
   const obj={
@@ -531,6 +554,7 @@ function bkToInv(){
 
 /* KUNDER */
 function renderCust(){
+  if(USER.role==='tablet')return;
   const q=(document.getElementById('cust-q').value||'').toLowerCase();
   const list=DB.customers.filter(c=>(c.name+c.phone+c.vmodel+c.vreg).toLowerCase().includes(q));
   document.getElementById('cust-tb').innerHTML=list.map(c=>`<tr>
@@ -542,6 +566,7 @@ function renderCust(){
   </tr>`).join('');
 }
 function openCustModal(id){
+  if(USER.role==='tablet')return;
   const c=id?DB.customers.find(x=>x.id===id):null;
   document.getElementById('c-id').value=c?c.id:'';
   document.getElementById('c-name').value=c?c.name:'';
