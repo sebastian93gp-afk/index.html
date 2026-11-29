@@ -227,6 +227,28 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
         <button class="btn-s" onclick="document.getElementById('imp-file').click()">📥 Importer backup</button>
           <button class="btn-d" onclick="resetDemo()">Nulstil til eksempeldata</button>
         </div>
+            <div class="card">
+      <h3>Faktura-layout & Bundtekst</h3>
+      <label>Designstil</label>
+      <select id="inv-theme">
+        <option value="classic">Klassisk</option>
+        <option value="modern">Moderne (farvet bjælke)</option>
+        <option value="compact">Kompakt</option>
+      </select>
+      <label>Accentfarve</label>
+      <input id="inv-color" type="color" value="#0f172a" style="height:38px;padding:2px">
+      <label>Logo / header-retning</label>
+      <select id="inv-logo-pos">
+        <option value="left">Standard (venstre)</option>
+        <option value="right">Omvendt (højre)</option>
+      </select>
+      <label>Betalingsoplysninger & bundtekst</label>
+      <textarea id="inv-footer" rows="3" placeholder="F.eks. Betaling 8 dage netto · Reg.nr. / Kontonr."></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn-p" onclick="saveInvStyle()">Gem layout</button>
+      </div>
+            </div>
+        
       </div>
     </section>
   </main>
@@ -1335,6 +1357,65 @@ function renderOwnerDash(){
 }
 document.addEventListener('click',()=>setTimeout(renderOwnerDash,150));
   setTimeout(renderOwnerDash,1800);
+  /* TILPASSELIGT FAKTURA-LAYOUT */
+function getInvStyle(){
+  return Object.assign({
+    theme:'classic',
+    color:'#0f172a',
+    logoPos:'left',
+    footer:'Betalingsbetingelser: 8 dage netto. Tak for tilliden.'
+  },(DB&&DB.settings&&DB.settings.invStyle)||{});
+}
+function loadInvStyleUI(){
+  const s=getInvStyle();
+  if(document.getElementById('inv-theme'))document.getElementById('inv-theme').value=s.theme;
+  if(document.getElementById('inv-color'))document.getElementById('inv-color').value=s.color;
+  if(document.getElementById('inv-logo-pos'))document.getElementById('inv-logo-pos').value=s.logoPos;
+  if(document.getElementById('inv-footer'))document.getElementById('inv-footer').value=s.footer;
+}
+function saveInvStyle(){
+  if(!DB.settings)DB.settings={};
+  DB.settings.invStyle={
+    theme:document.getElementById('inv-theme').value,
+    color:document.getElementById('inv-color').value,
+    logoPos:document.getElementById('inv-logo-pos').value,
+    footer:document.getElementById('inv-footer').value
+  };
+  saveDB();
+  alert('Faktura-layout gemt!');
+}
+(function(){
+  const _origPrint=window.print;
+  let applying=false;
+  window.print=function(){
+    if(applying){return _origPrint.call(window);}
+    const pa=document.getElementById('print-area');
+    if(!pa||!pa.innerHTML.trim()||/ARBEJDSKORT|QR-Tidsregistrering/.test(pa.innerHTML)){
+      return _origPrint.call(window);
+    }
+    const s=getInvStyle();
+    const isMod=s.theme==='modern',isCmp=s.theme==='compact';
+    const hdrRow=s.logoPos==='right'?'row-reverse':'row';
+    const hdrCss=isMod?`background:${s.color};color:#fff;padding:14px 18px;border-radius:8px;margin-bottom:14px;`:`border-bottom:2px solid ${s.color};padding-bottom:10px;margin-bottom:14px;`;
+    applying=true;
+    const prev=pa.innerHTML;
+    pa.innerHTML=`<div style="font-family:sans-serif;font-size:${isCmp?'12px':'13px'};--inv-acc:${s.color}">
+      <style>
+        #print-area h1,#print-area h2,#print-area h3{color:${isMod?'inherit':s.color}}
+        #print-area th{border-bottom:2px solid ${s.color}}
+        #print-area .inv-hdr{display:flex;flex-direction:${hdrRow};justify-content:space-between;align-items:center;${hdrCss}}
+        #print-area .inv-ftr{margin-top:20px;padding-top:10px;border-top:1px solid #cbd5e1;font-size:11px;color:#475569;white-space:pre-line}
+      </style>
+      ${prev}
+      ${s.footer?`<div class="inv-ftr">${s.footer}</div>`:''}
+    </div>`;
+    setTimeout(()=>{
+      _origPrint.call(window);
+      setTimeout(()=>{pa.innerHTML=prev;applying=false;},300);
+    },120);
+  };
+})();
+  setTimeout(loadInvStyleUI,1900);
   
   
 loadDB();
