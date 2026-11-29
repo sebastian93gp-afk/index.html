@@ -144,6 +144,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <section id="tab-cust" class="hidden">
       <div class="card row between">
         <input id="cust-q" placeholder="Søg kunde, tlf. eller reg.nr..." style="max-width:300px" oninput="renderCust()">
+        <button class="btn-s" onclick="openTestOverview()">🔔 Gas- & Fugttest overblik</button>
         <button class="btn-p" onclick="openCustModal()">+ Ny kunde & vogn</button>
       </div>
       <div class="card" style="overflow-x:auto">
@@ -333,6 +334,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <div><label>Stelnummer</label><input id="c-vvin"></div>
     </div>
     <div class="row between" style="margin-top:14px">
+     <button type="button" class="btn-s" onclick="openCustHist()">📜 Historik</button>
       <button class="btn-s" onclick="closeM('cust-modal')">Annuller</button>
       <button class="btn-p" onclick="saveCust()">Gem kunde</button>
     </div>
@@ -348,6 +350,16 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <img id="img-view" style="max-width:100%;max-height:75vh;border:1px solid var(--bdr);border-radius:6px">
   </div>
 </div>
+  <div id="hist-modal" class="modal-bg hidden" onclick="closeM('hist-modal')">
+  <div class="modal" style="max-width:600px;max-height:82vh;overflow-y:auto" onclick="event.stopPropagation()">
+    <div class="row between" style="margin-bottom:10px">
+      <h3 id="hist-title">Historik</h3>
+      <button class="btn-s" onclick="closeM('hist-modal')">✕ Luk</button>
+    </div>
+    <div id="hist-body"></div>
+  </div>
+  </div>
+  
   
 <!-- PRINT AREA -->
 <div id="print-area"></div>
@@ -1132,6 +1144,83 @@ function sendReadySms(bkId){
   if(!tlf)return alert('Der er ikke gemt et telefonnummer på denne kunde.');
   const txt=`Hej ${c.name}, din ${c.vmodel||'vogn'} (${c.vreg||''}) er nu klar til afhentning. Mvh. ${DB.settings.co}`;
   location.href=`sms:${tlf}?body=${encodeURIComponent(txt)}`;
+}
+/* VOGNHISTORIK & GAS/FUGTTEST-OVERBLIK */
+let histScans=[];
+function openCustHist(){
+  const idEl=document.getElementById('c-id')||document.getElementById('cust-id');
+  const custId=idEl?idEl.value:'';
+  if(!custId)return alert('Gem kunden først for at se historik.');
+  const c=DB.customers.find(x=>x.id===custId)||{name:'Kunde',vmodel:'',vreg:''};
+  document.getElementById('hist-title').textContent='📜 Historik: '+c.name+' ('+(c.vmodel||'')+' '+(c.vreg||'')+')';
+  const bks=DB.bookings.filter(b=>b.custId===custId).sort((a,b)=>b.date.localeCompare(a.date));
+  const invs=DB.invoices.filter(i=>i.custId===custId).sort((a,b)=>b.date.localeCompare(a.date));
+  const el=document.getElementById('hist-body');
+  el.innerHTML=`
+    <h4 style="margin:6px 0">Bookinger (${bks.length})</h4>
+    ${bks.length?bks.map(b=>`<div style="font-size:13px;padding:4px 0;border-bottom:1px solid #f1f5f9"><b>${b.date}</b> · ${b.desc} <span style="color:var(--mut)">(${b.bay} · ${b.status})</span></div>`).join(''):'<div style="font-size:12px;color:var(--mut)">Ingen bookinger endnu.</div>'}
+    <h4 style="margin:14px 0 6px 0">Fakturaer (${invs.length})</h4>
+    ${invs.length?invs.map(i=>`<div class="row between" style="font-size:13px;padding:4px 0;border-bottom:1px solid #f1f5f9"><span><b>${i.no}</b> · ${i.date}</span><button class="btn-s" style="padding:3px 8px" onclick="printInv('${i.id}')">PDF</button></div>`).join(''):'<div style="font-size:12px;color:var(--mut)">Ingen fakturaer endnu.</div>'}
+    <h4 style="margin:14px 0 6px 0">Scannede rapporter</h4>
+    <div id="hist-scans" style="font-size:12px;color:var(--mut)">Henter rapporter...</div>`;
+  document.getElementById('hist-modal').classList.remove('hidden');
+  firebase.firestore().collection('vaerksted_rapporter').where('custId','==',custId).get().then(snap=>{
+    histScans=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0));
+    const box=document.getElementById('hist-scans');
+    if(!histScans.length){box.textContent='Ingen scannede rapporter på denne vogn.';return;}
+    box.innerHTML=histScans.map(s=>`<div class="row between" style="padding:5px 0;border-bottom:1px solid #f1f5f9;font-size:13px;color:var(--txt)">
+      <span><b>${s.type}</b> · ${s.date}</span>
+      <button class="btn-s" style="padding:3px 8px" onclick="viewHistScan('${s.id}')">Vis</button>
+    </div>`).join('');
+  }).catch(()=>document.getElementById('hist-scans').textContent='Kunne ikke hente rapporter.');
+}
+function viewHistScan(id){
+  const s=histScans.find(x=>x.id===id);if(!s)return;
+  document.getElementById('img-title').textContent=`${s.type} – ${s.date}`;
+  document.getElementById('img-view').src=s.img;
+  document.getElementById('img-modal').classList.remove('hidden');
+}
+async function openTestOverview(){
+  document.getElementById('hist-title').textContent='🔔 Overblik: Gas- & Fugttest';
+  const el=document.getElementById('hist-body');
+  el.innerHTML='<p style="color:var(--mut)">Beregner næste testdatoer...</p>';
+  document.getElementById('hist-modal').classList.remove('hidden');
+  let scans=[];
+  try{
+    const snap=await firebase.firestore().collection('vaerksted_rapporter').get();
+    scans=snap.docs.map(d=>d.data());
+  }catch(e){}
+  const now=Date.now(),dayMs=86400000;
+  const rows=[];
+  DB.customers.forEach(c=>{
+    ['Fugttest','Gastest'].forEach(type=>{
+      const intDays=type==='Fugttest'?365:730;
+      const dates=[
+        ...scans.filter(s=>s.custId===c.id&&s.type===type).map(s=>s.date),
+        ...DB.bookings.filter(b=>b.custId===c.id&&(b.desc||'').toLowerCase().includes(type==='Fugttest'?'fugt':'gas')).map(b=>b.date)
+      ].filter(Boolean).sort();
+      if(!dates.length)return;
+      const last=dates[dates.length-1];
+      const daysLeft=Math.round((new Date(last).getTime()+intDays*dayMs-now)/dayMs);
+      rows.push({c,type,last,daysLeft});
+    });
+  });
+  rows.sort((a,b)=>a.daysLeft-b.daysLeft);
+  if(!rows.length){
+    el.innerHTML='<p style="color:var(--mut)">Ingen gas- eller fugttests registreret endnu (via scanning eller booking).</p>';
+    return;
+  }
+  el.innerHTML=rows.map(r=>{
+    const badge=r.daysLeft<0?`<span style="color:#dc2626;font-weight:700">🔴 Overskredet (${Math.abs(r.daysLeft)} d)</span>`
+      :r.daysLeft<=60?`<span style="color:#d97706;font-weight:700">🟡 Om ${r.daysLeft} dage</span>`
+      :`<span style="color:#16a34a">🟢 Om ${r.daysLeft} dage</span>`;
+    const tlf=(r.c.tlf||r.c.phone||'').replace(/\s+/g,'');
+    const smsTxt=encodeURIComponent(`Hej ${r.c.name}, det er ved at være tid til ${r.type.toLowerCase()} på din ${r.c.vmodel||'vogn'} (${r.c.vreg||''}). Ring eller skriv gerne for en tid. Mvh. ${DB.settings.co}`);
+    return `<div class="row between" style="padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:13px">
+      <div><b>${r.c.name}</b> (${r.c.vmodel||''} · ${r.c.vreg||''})<div style="font-size:12px;color:var(--mut)">${r.type} · Sidst: ${r.last} · ${badge}</div></div>
+      ${tlf?`<a class="btn-s" style="text-decoration:none;padding:4px 8px" href="sms:${tlf}?body=${smsTxt}">💬 SMS</a>`:''}
+    </div>`;
+  }).join('');
 }
   
 loadDB();
