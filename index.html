@@ -270,6 +270,15 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <div id="bk-totals" style="text-align:right;margin-top:8px;font-weight:700"></div>
     <label>Noter til tekniker</label>
     <textarea id="bk-notes" rows="2"></textarea>
+        <div id="bk-time-box" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--bdr)" class="row between">
+      <div><label style="margin:0">Registreret arbejdstid</label><div id="bk-time-val" style="font-size:13px">0 min</div></div>
+      <div class="row" style="gap:6px">
+        <button type="button" class="btn-s" onclick="editBkTime(document.getElementById('bk-id').value)">✏️ Ret tid</button>
+        <button type="button" class="btn-s" onclick="printWorkCard(document.getElementById('bk-id').value)">🖨️ Arbejdskort (QR)</button>
+        <button type="button" id="bk-time-btn" class="btn-p" onclick="toggleTimer(document.getElementById('bk-id').value,false)">▶ Start tid</button>
+      </div>
+        </div>
+    
         <div id="bk-scan-box" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--bdr)">
       <label style="margin-top:0">Scannede rapporter (Gas- & Fugttest)</label>
       <div class="row" style="margin-bottom:6px">
@@ -995,6 +1004,105 @@ function viewScan(id){
 function delScan(id,bkId){
   if(!confirm('Slet denne rapport?'))return;
   firebase.firestore().collection('vaerksted_rapporter').doc(id).delete().then(()=>loadBkScans(bkId));
+}
+/* QR-TIDSREGISTRERING PÅ ARBEJDSKORT */
+function fmtDur(ms){
+  const m=Math.round((ms||0)/60000),h=Math.floor(m/60),r=m%60;
+  return h?`${h}t ${r}m`:`${r} min`;
+}
+function getBkMs(b){
+  let ms=b.timeMs||0;
+  if(b.timerStart)ms+=Date.now()-b.timerStart;
+  return ms;
+}
+function renderBkTime(bkId){
+  const box=document.getElementById('bk-time-box');
+  if(!bkId){box.classList.add('hidden');return;}
+  const b=DB.bookings.find(x=>x.id===bkId);if(!b){box.classList.add('hidden');return;}
+  box.classList.remove('hidden');
+  const run=!!b.timerStart;
+  document.getElementById('bk-time-val').innerHTML=`<b>${fmtDur(getBkMs(b))}</b> ${run?'<span style="color:#16a34a">● Kører nu</span>':''}`;
+  const btn=document.getElementById('bk-time-btn');
+  btn.textContent=run?'⏹ Stop tid':'▶ Start tid';
+  btn.className=run?'btn-d':'btn-p';
+  btn.disabled=false;
+}
+function toggleTimer(bkId,fromQr){
+  const b=DB.bookings.find(x=>x.id===bkId);if(!b)return;
+  if(b.timerStart){
+    b.timeMs=(b.timeMs||0)+(Date.now()-b.timerStart);
+    b.timerStart=null;
+  }else{
+    b.timerStart=Date.now();
+    if(b.status==='Booket'||b.status==='Afventer godkendelse')b.status='I gang';
+  }
+  saveDB();
+  if(USER&&curTab==='cal')renderCal();
+  if(fromQr)openQrBk(bkId);
+  else renderBkTime(bkId);
+}
+function editBkTime(bkId){
+  const b=DB.bookings.find(x=>x.id===bkId);if(!b)return;
+  const curMin=Math.round(getBkMs(b)/60000);
+  const val=prompt('Indtast ny registreret tid i minutter (f.eks. 20 eller 90):',curMin);
+  if(val===null)return;
+  const mins=parseInt(val,10);
+  if(isNaN(mins)||mins<0)return alert('Indtast et gyldigt antal minutter.');
+  b.timeMs=mins*60000;
+  b.timerStart=null;
+  saveDB();
+  renderBkTime(bkId);
+}
+function printWorkCard(bkId){
+  const b=DB.bookings.find(x=>x.id===bkId);if(!b)return;
+  const c=DB.customers.find(x=>x.id===b.custId)||{name:'Ukendt',tlf:'',vmodel:'',vreg:''};
+  const url=encodeURIComponent(location.origin+location.pathname+'?bk='+encodeURIComponent(b.id));
+  document.getElementById('print-area').innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:18px">
+      <div>
+        <h1 style="margin:0 0 6px 0">ARBEJDSKORT</h1>
+        <div><b>Dato:</b> ${b.date} · ${b.start}–${b.end} (${b.bay})</div>
+        <div><b>Kunde:</b> ${c.name} ${c.tlf?'· '+c.tlf:''}</div>
+        <div><b>Vogn:</b> ${c.vmodel} · Reg.nr.: ${c.vreg}</div>
+      </div>
+      <div style="text-align:center">
+        <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${url}" style="width:130px;height:130px;border:1px solid #cbd5e1;padding:4px">
+        <div style="font-size:11px;color:#475569;margin-top:4px">Scan for Start / Stop</div>
+      </div>
+    </div>
+    <h3>Opgave: ${b.desc}</h3>
+    <table style="width:100%;border-collapse:collapse;margin:12px 0 20px 0">
+      <thead><tr style="border-bottom:1px solid #000"><th style="text-align:left;padding:6px 0">Arbejdspunkt / Vare</th><th style="text-align:right;padding:6px 0">Antal</th></tr></thead>
+      <tbody>${(b.lines||[]).map(l=>`<tr style="border-bottom:1px solid #ddd"><td style="padding:6px 0">${l.desc}</td><td style="text-align:right;padding:6px 0">${l.qty}</td></tr>`).join('')||'<tr><td colspan="2" style="padding:6px 0;color:#64748b">Ingen specifikke linjer</td></tr>'}</tbody>
+    </table>
+    <div style="border:1px solid #cbd5e1;border-radius:6px;padding:12px;min-height:110px">
+      <b>Noter til tekniker:</b><br>${(b.notes||'').replace(/\n/g,'<br>')}
+    </div>`;
+  setTimeout(()=>window.print(),400);
+}
+function openQrBk(bkId){
+  const b=DB.bookings.find(x=>x.id===bkId);
+  const el=document.getElementById('qr-list');
+  if(!b){
+    document.getElementById('qr-title').textContent='Arbejdskort ikke fundet';
+    el.innerHTML='<p style="color:var(--mut)">Bookingen findes ikke længere.</p>';
+  }else{
+    const c=DB.customers.find(x=>x.id===b.custId)||{name:'Ukendt',vmodel:'',vreg:''};
+    const run=!!b.timerStart;
+    document.getElementById('qr-title').textContent='🔧 '+(c.vmodel||c.name)+' ('+(c.vreg||'Uden reg.nr.')+')';
+    el.innerHTML=`
+      <div style="text-align:left;margin-bottom:14px">
+        <div><b>Opgave:</b> ${b.desc}</div>
+        <div style="font-size:13px;color:var(--mut);margin-top:4px">${b.date} · ${b.start}–${b.end} · ${b.bay}</div>
+        <div style="font-size:14px;margin-top:10px">Logget tid: <b>${fmtDur(getBkMs(b))}</b> ${run?'<span style="color:#16a34a">● Kører nu</span>':''}</div>
+      </div>
+      <button class="${run?'btn-d':'btn-p'}" style="width:100%;padding:14px;font-size:16px" onclick="toggleTimer('${b.id}',true)">${run?'⏹ Stop tid':'▶ Start tid'}</button>`;
+  }
+  document.getElementById('qr-modal').classList.remove('hidden');
+}
+function checkQrBk(){
+  const bkId=new URLSearchParams(location.search).get('bk');
+  if(bkId)openQrBk(bkId);
 }
   
 loadDB();
