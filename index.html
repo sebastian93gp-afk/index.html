@@ -125,6 +125,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
           <button class="btn-s" onclick="shiftWeek(-1)">← Forrige</button>
           <button class="btn-s" onclick="shiftWeek(0)">I dag</button>
           <button class="btn-s" onclick="shiftWeek(1)">Næste →</button>
+          <select id="week-jump" style="width:auto" onchange="jumpToWeek(this.value)"> </select>
           <strong id="week-lbl" style="margin-left:6px"></strong>
         </div>
         <div class="row">
@@ -523,10 +524,25 @@ function showTab(t){
 
 /* KALENDER */
 let calMode='week',curDay=getWorkday(new Date());
+  function getWeekNo(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));t.setUTCDate(t.getUTCDate()+4-(t.getUTCDay()||7));const y=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil((((t-y)/86400000)+1)/7);}
+function fillWeekJump(yr,curW){
+  const el=document.getElementById('week-jump');if(!el)return;
+  let h='';for(let w=1;w<=53;w++)h+=`<option value="${yr}-${w}" ${w===curW?'selected':''}>Uge ${w}</option>`;
+  el.innerHTML=h;
+}
+function jumpToWeek(val){
+  const [yr,w]=val.split('-').map(Number);
+  const jan4=new Date(yr,0,4);
+  const mon=getMonday(jan4);
+  mon.setDate(mon.getDate()+(w-1)*7);
+  weekStart=mon;curDay=new Date(mon);renderCal();
+}
+
 function getWorkday(d){const x=new Date(d);x.setHours(0,0,0,0);if(x.getDay()===6)x.setDate(x.getDate()+2);if(x.getDay()===0)x.setDate(x.getDate()+1);return x;}
 function setCalMode(m){
   calMode=m;
-  document.getElementById('btn-v-week').className=m==='week'?'btn-p':'btn-s';
+  const wn=getWeekNo(curDay);fillWeekJump(curDay.getFullYear(),wn);
+document.getElementById('week-lbl').textContent='Uge '+wn+' · '+dn[curDay.getDay()]+' '+curDay.toLocaleDateString('da-DK');
   document.getElementById('btn-v-day').className=m==='day'?'btn-p':'btn-s';
   document.getElementById('bay-filter').classList.toggle('hidden',m==='day');
   renderCal();
@@ -580,7 +596,9 @@ function renderCal(){
   g.className='cal-grid';
   const days=['Mandag','Tirsdag','Onsdag','Torsdag','Fredag'];
   const dates=[];for(let i=0;i<5;i++)dates.push(new Date(weekStart.getTime()+i*86400000));
-  document.getElementById('week-lbl').textContent=dates[0].toLocaleDateString('da-DK')+' – '+dates[4].toLocaleDateString('da-DK');
+  const wn=getWeekNo(dates[0]);fillWeekJump(dates[0].getFullYear(),wn);
+document.getElementById('week-lbl').textContent='Uge '+wn+' · '+dates[0].toLocaleDateString('da-DK')+' – '+dates[4].toLocaleDateString('da-DK');
+
   const bayF=document.getElementById('bay-filter').value;
   let html='<div class="cal-hd">Tid</div>';
   dates.forEach((d,i)=>html+=`<div class="cal-hd">${days[i]}<div style="font-size:11px;font-weight:400;color:var(--mut)">${d.getDate()}/${d.getMonth()+1}</div></div>`);
@@ -906,6 +924,58 @@ function resetDemo(){if(confirm('Nulstil alt til eksempeldata?')){DB=defaultDB()
 function closeM(id){document.getElementById(id).classList.add('hidden');}
 
 /* SCANNING AF RAPPORTER */
+  let curScans=[];
+function loadBkScans(bkId){
+  const box=document.getElementById('bk-scan-box'),list=document.getElementById('bk-scans');
+  if(!bkId){box.classList.add('hidden');return;}
+  box.classList.remove('hidden');
+  list.textContent='Henter rapporter...';
+  firebase.firestore().collection('vaerksted_rapporter').where('bkId','==',bkId).get().then(snap=>{
+    curScans=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.ts||0)-(a.ts||0));
+    if(!curScans.length){list.textContent='Ingen rapporter vedhæftet endnu.';return;}
+    list.innerHTML=curScans.map(s=>`<div class="row between" style="padding:5px 0;border-bottom:1px solid #f1f5f9">
+      <span><b>${s.type}</b> · ${s.date} (${s.by||''})</span>
+      <div class="row" style="gap:4px">
+        <button type="button" class="btn-s" style="padding:4px 8px" onclick="viewScan('${s.id}')">Vis</button>
+        ${USER.role==='admin'?`<button type="button" class="btn-d" style="padding:4px 8px" onclick="delScan('${s.id}','${bkId}')">Slet</button>`:''}
+      </div>
+    </div>`).join('');
+  }).catch(()=>list.textContent='Kunne ikke hente rapporter.');
+}
+function uploadScan(inp){
+  const f=inp.files[0],bkId=document.getElementById('bk-id').value;
+  inp.value='';
+  if(!f||!bkId)return;
+  document.getElementById('bk-scans').textContent='Komprimerer og gemmer rapport...';
+  const r=new FileReader();
+  r.onload=e=>{
+    const img=new Image();
+    img.onload=()=>{
+      const c=document.createElement('canvas'),max=1400;
+      const sc=Math.min(1,max/img.width,max/img.height);
+      c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      const b=DB.bookings.find(x=>x.id===bkId);
+      firebase.firestore().collection('vaerksted_rapporter').add({
+        bkId,custId:b?b.custId:'',type:document.getElementById('scan-type').value,
+        date:fmtDate(new Date()),ts:Date.now(),by:USER.name,img:c.toDataURL('image/jpeg',0.72)
+      }).then(()=>loadBkScans(bkId)).catch(err=>alert('Fejl ved gem: '+err.message));
+    };
+    img.src=e.target.result;
+  };
+  r.readAsDataURL(f);
+}
+function viewScan(id){
+  const s=curScans.find(x=>x.id===id);if(!s)return;
+  document.getElementById('img-title').textContent=`${s.type} – ${s.date}`;
+  document.getElementById('img-view').src=s.img;
+  document.getElementById('img-modal').classList.remove('hidden');
+}
+function delScan(id,bkId){
+  if(!confirm('Slet denne rapport?'))return;
+  firebase.firestore().collection('vaerksted_rapporter').doc(id).delete().then(()=>loadBkScans(bkId));
+}
+  
 loadDB();
 </script>
 </body>
