@@ -218,6 +218,8 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
         <h3>Backup & Data</h3>
         <div class="row" style="margin-top:8px">
           <button class="btn-s" onclick="exportData()">Eksporter backup (JSON)</button>
+         <input type="file" id="imp-file" accept=".json" class="hidden" onchange="importData(this)">
+        <button class="btn-s" onclick="document.getElementById('imp-file').click()">📥 Importer backup</button>
           <button class="btn-d" onclick="resetDemo()">Nulstil til eksempeldata</button>
         </div>
       </div>
@@ -297,6 +299,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <div class="row">
         <button id="bk-del-btn" class="btn-d hidden" onclick="delBk()">Slet</button>
         <button id="bk-inv-btn" class="btn-ok hidden" onclick="bkToInv()">Opret faktura</button>
+        <button type="button" class="btn-s" onclick="sendReadySms(document.getElementById('bk-id').value)">💬 Vogn klar (SMS)</button>
       </div>
       <div class="row">
         <button class="btn-s" onclick="closeM('bk-modal')">Luk</button>
@@ -1103,6 +1106,30 @@ function openQrBk(bkId){
 function checkQrBk(){
   const bkId=new URLSearchParams(location.search).get('bk');
   if(bkId)openQrBk(bkId);
+}
+ /* BACKUP-IMPORT & SMS */
+function importData(inp){
+  const f=inp.files[0];inp.value='';if(!f)return;
+  if(!confirm('Overskriv alle nuværende data med denne backup-fil?'))return;
+  const r=new FileReader();
+  r.onload=e=>{
+    try{
+      const d=JSON.parse(e.target.result);
+      if(!d.customers||!d.bookings)return alert('Ugyldig backup-fil.');
+      DB=d;saveDB();
+      alert('Backup importeret! Siden genindlæses.');
+      location.reload();
+    }catch(err){alert('Kunne ikke læse filen: '+err.message);}
+  };
+  r.readAsText(f);
+}
+function sendReadySms(bkId){
+  const b=DB.bookings.find(x=>x.id===bkId);if(!b)return;
+  const c=DB.customers.find(x=>x.id===b.custId);
+  const tlf=(c&&(c.tlf||c.phone)||'').replace(/\s+/g,'');
+  if(!tlf)return alert('Der er ikke gemt et telefonnummer på denne kunde.');
+  const txt=`Hej ${c.name}, din ${c.vmodel||'vogn'} (${c.vreg||''}) er nu klar til afhentning. Mvh. ${DB.settings.co}`;
+  location.href=`sms:${tlf}?body=${encodeURIComponent(txt)}`;
 }
   
 loadDB();
