@@ -47,6 +47,7 @@ main{max-width:1280px;margin:16px auto;padding:0 12px 40px}
 /* Calendar */
 .cal-wrap{overflow-x:auto;border:1px solid var(--bdr);border-radius:8px;background:#fff}
 .cal-grid{display:grid;grid-template-columns:64px repeat(5,minmax(175px,1fr));min-width:940px}
+.cal-grid-day{display:grid;grid-template-columns:64px repeat(8,minmax(135px,1fr));min-width:1144px}
 .cal-hd{background:#f8fafc;border-bottom:1px solid var(--bdr);border-right:1px solid var(--bdr);padding:8px;text-align:center;font-weight:700;font-size:13px}
 .cal-time{border-right:1px solid var(--bdr);border-bottom:1px solid #f1f5f9;font-size:11px;color:var(--mut);padding:4px;text-align:center;height:36px}
 .cal-cell{border-right:1px solid var(--bdr);border-bottom:1px solid #f1f5f9;height:36px;position:relative;cursor:pointer}
@@ -127,6 +128,8 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
           <strong id="week-lbl" style="margin-left:6px"></strong>
         </div>
         <div class="row">
+          <button id="btn-v-week" class="btn-p" onclick="setCalMode('week')">Uge</button>
+          <button id="btn-v-day" class="btn-s" onclick="setCalMode('day')">Dag (8 pladser)</button>
           <select id="bay-filter" style="width:auto" onchange="renderCal()"></select>
           <button id="btn-new-bk" class="btn-p" onclick="openBkModal()">+ Ny booking</button>
         </div>
@@ -496,9 +499,62 @@ function showTab(t){
 }
 
 /* KALENDER */
-function shiftWeek(dir){weekStart=dir===0?getMonday(new Date()):new Date(weekStart.getTime()+dir*7*86400000);renderCal();}
+let calMode='week',curDay=getWorkday(new Date());
+function getWorkday(d){const x=new Date(d);x.setHours(0,0,0,0);if(x.getDay()===6)x.setDate(x.getDate()+2);if(x.getDay()===0)x.setDate(x.getDate()+1);return x;}
+function setCalMode(m){
+  calMode=m;
+  document.getElementById('btn-v-week').className=m==='week'?'btn-p':'btn-s';
+  document.getElementById('btn-v-day').className=m==='day'?'btn-p':'btn-s';
+  document.getElementById('bay-filter').classList.toggle('hidden',m==='day');
+  renderCal();
+}
+function shiftWeek(dir){
+  if(calMode==='week'){
+    weekStart=dir===0?getMonday(new Date()):new Date(weekStart.getTime()+dir*7*86400000);
+  }else{
+    if(dir===0)curDay=getWorkday(new Date());
+    else{
+      curDay=new Date(curDay.getTime()+dir*86400000);
+      if(curDay.getDay()===6)curDay.setDate(curDay.getDate()+(dir>0?2:-1));
+      if(curDay.getDay()===0)curDay.setDate(curDay.getDate()+(dir>0?1:-2));
+    }
+  }
+  renderCal();
+}
 function t2m(t){const [h,m]=t.split(':').map(Number);return h*60+m;}
 function renderCal(){
+  const g=document.getElementById('cal-grid');
+  if(calMode==='day'){
+    g.className='cal-grid-day';
+    const dn=['Søndag','Mandag','Tirsdag','Onsdag','Torsdag','Fredag','Lørdag'];
+    const ds=fmtDate(curDay),isFri=curDay.getDay()===5;
+    document.getElementById('week-lbl').textContent=dn[curDay.getDay()]+' '+curDay.toLocaleDateString('da-DK');
+    let html='<div class="cal-hd">Tid</div>'+BAYS.map(b=>`<div class="cal-hd">${b}</div>`).join('');
+    SLOTS.forEach(slot=>{
+      html+=`<div class="cal-time">${slot}</div>`;
+      BAYS.forEach(bay=>{
+        if(isFri && t2m(slot)>=t2m('13:00')){
+          html+=`<div class="cal-cell cal-closed">${slot==='13:00'?'LUKKET':''}</div>`;
+        }else{
+          const bks=DB.bookings.filter(b=>b.date===ds && b.start===slot && b.bay===bay);
+          let inner='';
+          bks.forEach(b=>{
+            const c=DB.customers.find(x=>x.id===b.custId)||{name:'Ukendt',vmodel:'',vreg:''};
+            const h=Math.max(1,(t2m(b.end)-t2m(b.start))/30)*36-4;
+            const stCls=b.status==='I gang'?'st-igang':b.status==='Færdig'?'st-faerdig':b.status==='Afventer godkendelse'?'st-afventer':'st-booket';
+            inner+=`<div class="bk-block ${stCls}" style="height:${h}px;left:2px;right:2px" onclick="event.stopPropagation();openBkModal('${b.id}')">
+              <b>🔒 ${b.status}</b><br>${c.name} (${c.vreg||c.vmodel})<br><span style="opacity:.9">${b.desc}</span>
+            </div>`;
+          });
+          const clickAttr=USER.role==='tablet'?'':`onclick="openBkModal(null,'${ds}','${slot}','${bay}')"`;
+          html+=`<div class="cal-cell" ${clickAttr}>${inner}</div>`;
+        }
+      });
+    });
+    g.innerHTML=html;
+    return;
+  }
+  g.className='cal-grid';
   const days=['Mandag','Tirsdag','Onsdag','Torsdag','Fredag'];
   const dates=[];for(let i=0;i<5;i++)dates.push(new Date(weekStart.getTime()+i*86400000));
   document.getElementById('week-lbl').textContent=dates[0].toLocaleDateString('da-DK')+' – '+dates[4].toLocaleDateString('da-DK');
@@ -518,14 +574,11 @@ function renderCal(){
         const cnt=bks.length||1;
         bks.forEach((b,bi)=>{
           const c=DB.customers.find(x=>x.id===b.custId)||{name:'Ukendt',vmodel:'',vreg:''};
-          const span=Math.max(1,(t2m(b.end)-t2m(b.start))/30);
-          const h=span*36-4;
+          const h=Math.max(1,(t2m(b.end)-t2m(b.start))/30)*36-4;
           const wPct=100/cnt;
           const stCls=b.status==='I gang'?'st-igang':b.status==='Færdig'?'st-faerdig':b.status==='Afventer godkendelse'?'st-afventer':'st-booket';
           inner+=`<div class="bk-block ${stCls}" style="height:${h}px;width:calc(${wPct}% - 4px);left:calc(${wPct*bi}% + 2px)" onclick="event.stopPropagation();openBkModal('${b.id}')">
-            <b>🔒 ${b.bay}</b> · ${b.status}<br>
-            ${c.name} (${c.vreg||c.vmodel})<br>
-            <span style="opacity:.9">${b.desc}</span>
+            <b>🔒 ${b.bay}</b> · ${b.status}<br>${c.name} (${c.vreg||c.vmodel})<br><span style="opacity:.9">${b.desc}</span>
           </div>`;
         });
         const clickAttr=USER.role==='tablet'?'':`onclick="openBkModal(null,'${ds}','${slot}')"`;
@@ -533,8 +586,9 @@ function renderCal(){
       }
     });
   });
-  document.getElementById('cal-grid').innerHTML=html;
+  g.innerHTML=html;
 }
+
 
 /* BOOKING MODAL */
 function fillTimeSelects(){
@@ -542,7 +596,7 @@ function fillTimeSelects(){
   s.innerHTML=SLOTS.map(t=>`<option>${t}</option>`).join('');
   e.innerHTML=TIMES.slice(1).map(t=>`<option>${t}</option>`).join('');
 }
-function openBkModal(id,defDate,defStart){
+function openBkModal(id,defDate,defStart,defBay){,
   const isTab=USER.role==='tablet';
   if(isTab&&!id)return;
   fillTimeSelects();
@@ -554,7 +608,7 @@ function openBkModal(id,defDate,defStart){
   document.getElementById('bk-id').value=b?b.id:'';
   document.getElementById('bk-title').textContent=isTab?'Bookingdetaljer (Kun visning)':(b?'Arbejdskort & Booking':'Ny booking');
   document.getElementById('bk-date').value=b?b.date:(defDate||fmtDate(weekStart));
-  document.getElementById('bk-bay').value=b&&BAYS.includes(b.bay)?b.bay:(bayF!=='all'?bayF:BAYS[0]);
+  document.getElementById('bk-bay').value=b&&BAYS.includes(b.bay)?b.bay:(defBay||(bayF!=='all'?bayF:BAYS[0]));
   document.getElementById('bk-start').value=b?b.start:(defStart||'07:00');
   const defEndIdx=Math.min(TIMES.length-1,TIMES.indexOf(defStart||'07:00')+2);
   document.getElementById('bk-end').value=b?b.end:TIMES[defEndIdx];
