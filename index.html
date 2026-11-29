@@ -596,7 +596,7 @@ function fillTimeSelects(){
   s.innerHTML=SLOTS.map(t=>`<option>${t}</option>`).join('');
   e.innerHTML=TIMES.slice(1).map(t=>`<option>${t}</option>`).join('');
 }
-function openBkModal(id,defDate,defStart,defBay){,
+function openBkModal(id,defDate,defStart,defBay){
   const isTab=USER.role==='tablet';
   if(isTab&&!id)return;
   fillTimeSelects();
