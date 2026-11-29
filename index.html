@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VærkstedsPlanner</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
 :root{--bg:#f1f5f9;--card:#fff;--pri:#0284c7;--pri-d:#0369a1;--dark:#0f172a;--txt:#1e293b;--mut:#64748b;--bdr:#e2e8f0;--ok:#16a34a;--warn:#d97706;--err:#dc2626}
 *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif}
@@ -35,6 +37,7 @@ nav{display:flex;gap:6px;flex-wrap:wrap}
 nav button{background:transparent;color:#cbd5e1;padding:7px 12px}
 nav button.active,nav button:hover{background:#1e293b;color:#fff}
 .user-bar{display:flex;align-items:center;gap:8px;font-size:12px}
+.sync-pill{font-size:11px;padding:3px 8px;border-radius:99px;background:#1e293b;color:#cbd5e1}
 main{max-width:1280px;margin:16px auto;padding:0 12px 40px}
 .card{background:var(--card);border:1px solid var(--bdr);border-radius:10px;padding:16px;margin-bottom:16px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -43,13 +46,13 @@ main{max-width:1280px;margin:16px auto;padding:0 12px 40px}
 @media(max-width:640px){.grid2{grid-template-columns:1fr}}
 /* Calendar */
 .cal-wrap{overflow-x:auto;border:1px solid var(--bdr);border-radius:8px;background:#fff}
-.cal-grid{display:grid;grid-template-columns:64px repeat(5,minmax(160px,1fr));min-width:864px}
+.cal-grid{display:grid;grid-template-columns:64px repeat(5,minmax(175px,1fr));min-width:940px}
 .cal-hd{background:#f8fafc;border-bottom:1px solid var(--bdr);border-right:1px solid var(--bdr);padding:8px;text-align:center;font-weight:700;font-size:13px}
 .cal-time{border-right:1px solid var(--bdr);border-bottom:1px solid #f1f5f9;font-size:11px;color:var(--mut);padding:4px;text-align:center;height:36px}
 .cal-cell{border-right:1px solid var(--bdr);border-bottom:1px solid #f1f5f9;height:36px;position:relative;cursor:pointer}
 .cal-cell:hover{background:#f0f9ff}
 .cal-closed{background:repeating-linear-gradient(45deg,#f1f5f9,#f1f5f9 6px,#e2e8f0 6px,#e2e8f0 12px);cursor:not-allowed;color:var(--mut);font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:700}
-.bk-block{position:absolute;left:2px;right:2px;z-index:5;border-radius:6px;padding:4px 6px;font-size:11px;overflow:hidden;color:#fff;cursor:pointer;box-shadow:0 2px 4px rgba(0,0,0,.15);line-height:1.25}
+.bk-block{position:absolute;top:2px;z-index:5;border-radius:6px;padding:3px 5px;font-size:11px;overflow:hidden;color:#fff;cursor:pointer;box-shadow:0 2px 4px rgba(0,0,0,.15);line-height:1.25;border:1px solid rgba(255,255,255,.25)}
 .st-booket{background:#0284c7}.st-igang{background:#d97706}.st-faerdig{background:#16a34a}.st-afventer{background:#7c3aed}
 /* Tables & Modals */
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -78,6 +81,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <img id="login-logo" class="hidden" alt="Logo">
       <h2 id="login-co">Nordisk Caravan & Vognværksted</h2>
       <p style="font-size:12px;color:#94a3b8;margin-top:4px">VærkstedsPlanner – Internt booking- & arbejdskortsystem</p>
+      <div id="login-sync" style="font-size:11px;color:#cbd5e1;margin-top:8px">🟡 Forbinder til skyen...</div>
     </div>
     <div class="login-bd">
       <div id="login-err" class="err-box hidden"></div>
@@ -106,6 +110,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <button id="nav-set" data-admin="1" onclick="showTab('set')">Prisliste & Indstillinger</button>
     </nav>
     <div class="user-bar">
+      <span id="sync-lbl" class="sync-pill">🟡 Forbinder...</span>
       <span id="usr-info"></span>
       <button class="btn-s" style="padding:5px 9px" onclick="logout()">Log ud</button>
     </div>
@@ -122,11 +127,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
           <strong id="week-lbl" style="margin-left:6px"></strong>
         </div>
         <div class="row">
-          <select id="bay-filter" style="width:auto" onchange="renderCal()">
-            <option value="all">Alle pladser</option>
-            <option value="Plads 1">Plads 1</option>
-            <option value="Plads 2">Plads 2</option>
-          </select>
+          <select id="bay-filter" style="width:auto" onchange="renderCal()"></select>
           <button id="btn-new-bk" class="btn-p" onclick="openBkModal()">+ Ny booking</button>
         </div>
       </div>
@@ -231,7 +232,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <input type="hidden" id="bk-id">
     <div class="grid2">
       <div><label>Dato (Man–Fre)</label><input id="bk-date" type="date"></div>
-      <div><label>Værkstedsplads</label><select id="bk-bay"><option>Plads 1</option><option>Plads 2</option></select></div>
+      <div><label>Arbejdsstation (Lift / Gulvplads)</label><select id="bk-bay"></select></div>
       <div><label>Starttid</label><select id="bk-start"></select></div>
       <div><label>Sluttid</label><select id="bk-end"></select></div>
     </div>
@@ -311,455 +312,10 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
 <div id="print-area"></div>
 
 <script>
-const KEY='vp_compact_v2';
-const ROLE_INFO={
-  admin:{lbl:'VÆRKFØRER',cls:'b-admin',desc:'Fuld adgang: Kalender, Kunder, Faktura, Brugere'},
-  sales:{lbl:'SÆLGER',cls:'b-sales',desc:'Booker tider, opretter kunder & vogne'},
-  tablet:{lbl:'TABLET',cls:'b-tab',desc:'Kun visning af kalender & bookinger'}
-};
-const TIMES=[];
-for(let h=6;h<=14;h++){TIMES.push(pad(h)+':00');if(h<=14)TIMES.push(pad(h)+':30');}
-const SLOTS=TIMES.slice(0,-1);
-
-let DB,USER=null,weekStart=getMonday(new Date()),curLines=[];
-
-function pad(n){return String(n).padStart(2,'0')}
-function getMonday(d){const x=new Date(d);const day=x.getDay();const diff=x.getDate()-day+(day===0?-6:1);x.setDate(diff);x.setHours(0,0,0,0);return x;}
-function fmtDate(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
-function kr(n){return Number(n||0).toLocaleString('da-DK',{minimumFractionDigits:2,maximumFractionDigits:2})+' kr.';}
-
-function defaultUsers(){
-  return [
-    {id:'u1',name:'Mads (Værkfører)',email:'mads@vaerksted.dk',pass:'1234',role:'admin'},
-    {id:'u2',name:'Peter (Sælger)',email:'peter@vaerksted.dk',pass:'1234',role:'sales'},
-    {id:'u3',name:'Værksted (Tablet)',email:'tablet@vaerksted.dk',pass:'1234',role:'tablet'}
-  ];
-}
-
-function defaultDB(){
-  const mon=fmtDate(weekStart);
-  const tue=fmtDate(new Date(weekStart.getTime()+86400000));
-  const fri=fmtDate(new Date(weekStart.getTime()+4*86400000));
-  return {
-    settings:{co:'Nordisk Caravan & Vognværksted ApS',cvr:'DK-38492011',adr:'Industrivej 14, 6700 Esbjerg',disc:10,logo:''},
-    users:defaultUsers(),
-    tasks:[
-      {id:'t1',name:'Gastest inkl. certifikat',price:895},
-      {id:'t2',name:'Fugttest inkl. rapport',price:795},
-      {id:'t3',name:'Stort vogn-eftersyn',price:1895},
-      {id:'t4',name:'Montering af Mover (ekskl. mover)',price:2400},
-      {id:'t5',name:'Montering af Markise',price:1450},
-      {id:'t6',name:'Værkstedstime (tekniker)',price:695}
-    ],
-    customers:[
-      {id:'c1',name:'Henrik Sørensen',phone:'20 11 44 88',email:'henrik@mail.dk',adr:'Strandvejen 12, Esbjerg',club:true,vmodel:'Hobby 540 UL Excellent',vyear:'2021',vreg:'CD 44 102',vvin:'WHB24D540M123456'},
-      {id:'c2',name:'Mette & Lars Jensen',phone:'40 55 12 90',email:'mette@mail.dk',adr:'Skovbrynet 8, Tjæreborg',club:false,vmodel:'Adria Adora 573 PT',vyear:'2022',vreg:'EF 88 219',vvin:'ZY1573PT22987654'},
-      {id:'c3',name:'Søren Kristensen',phone:'28 99 31 04',email:'sk@mail.dk',adr:'Birkvej 4, Bramming',club:true,vmodel:'Fendt Bianco 465 SFB',vyear:'2019',vreg:'AB 19 884',vvin:'WFC1465SF1900112'}
-    ],
-    bookings:[
-      {id:'b1',date:mon,start:'07:00',end:'09:30',bay:'Plads 1',custId:'c1',status:'Booket',desc:'Gastest + Fugttest',notes:'Kunden afleverer nøgle i postkassen',createdBy:'Mads (Værkfører)',lines:[{desc:'Gastest inkl. certifikat',qty:1,price:895},{desc:'Fugttest inkl. rapport',qty:1,price:795}]},
-      {id:'b2',date:tue,start:'08:00',end:'12:00',bay:'Plads 1',custId:'c2',status:'I gang',desc:'Montering af Mover',notes:'Mover ligger på lager hylde 3',createdBy:'Peter (Sælger)',lines:[{desc:'Montering af Mover (ekskl. mover)',qty:1,price:2400}]},
-      {id:'b3',date:fri,start:'06:30',end:'09:00',bay:'Plads 2',custId:'c3',status:'Afventer godkendelse',desc:'Stort eftersyn',notes:'Tjek bremser ekstra',createdBy:'Peter (Sælger)',lines:[{desc:'Stort vogn-eftersyn',qty:1,price:1895}]}
-    ],
-    invoices:[
-      {id:'i1',no:'2026-001',date:mon,custId:'c1',discPct:10,status:'Sendt',lines:[{desc:'Gastest inkl. certifikat',qty:1,price:895},{desc:'Fugttest inkl. rapport',qty:1,price:795}]}
-    ],
-    nextInv:2
-  };
-}
-
-function loadDB(){
-  try{const raw=localStorage.getItem(KEY);DB=raw?JSON.parse(raw):defaultDB();}catch(e){DB=defaultDB();}
-  if(!DB.users||!DB.users.length)DB.users=defaultUsers();
-  applyBrand();
-  renderQuickLogin();
-}
-function saveDB(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){alert('Kunne ikke gemme lokalt (tjek om inkognito er slået til).');}}
-function applyBrand(){
-  const s=DB.settings;
-  document.getElementById('login-co').textContent=s.co;
-  document.getElementById('hdr-co').textContent=s.co;
-  ['login-logo','hdr-logo'].forEach(id=>{
-    const el=document.getElementById(id);
-    if(s.logo){el.src=s.logo;el.classList.remove('hidden');}else el.classList.add('hidden');
-  });
-}
-
-/* LOGIN */
-function renderQuickLogin(){
-  document.getElementById('quick-list').innerHTML=DB.users.map(u=>{
-    const r=ROLE_INFO[u.role]||ROLE_INFO.tablet;
-    return `<button class="quick-btn" onclick="quickLogin('${u.id}')"><div><b>${u.name}</b><div style="font-size:11px;color:var(--mut)">${r.desc}</div></div><span class="badge ${r.cls}">${r.lbl}</span></button>`;
-  }).join('');
-}
-function doLogin(){
-  const em=document.getElementById('l-email').value.trim().toLowerCase();
-  const pw=document.getElementById('l-pass').value.trim();
-  const err=document.getElementById('login-err');
-  err.classList.add('hidden');
-  if(!em||!pw){err.textContent='Udfyld både brugernavn/e-mail og adgangskode.';err.classList.remove('hidden');return;}
-  const found=DB.users.find(u=>u.email.toLowerCase()===em && u.pass===pw);
-  if(!found){err.textContent='Forkert brugernavn eller adgangskode.';err.classList.remove('hidden');return;}
-  startSession(found);
-}
-function quickLogin(uid){
-  const u=DB.users.find(x=>x.id===uid);
-  if(u)startSession(u);
-}
-function startSession(u){
-  USER=u;
-  document.getElementById('login-view').classList.add('hidden');
-  document.getElementById('app-view').classList.remove('hidden');
-  document.getElementById('usr-info').textContent=u.name;
-  const isAdm=u.role==='admin',isTab=u.role==='tablet';
-  document.querySelectorAll('[data-admin="1"]').forEach(el=>el.classList.toggle('hidden',!isAdm));
-  document.querySelectorAll('[data-not-tablet="1"]').forEach(el=>el.classList.toggle('hidden',isTab));
-  document.getElementById('btn-new-bk').classList.toggle('hidden',isTab);
-  showTab('cal');
-}
-function logout(){USER=null;renderQuickLogin();document.getElementById('app-view').classList.add('hidden');document.getElementById('login-view').classList.remove('hidden');}
-
-/* TABS */
-function showTab(t){
-  if(USER&&USER.role==='tablet'&&t!=='cal')t='cal';
-  ['cal','cust','inv','set'].forEach(x=>{
-    document.getElementById('tab-'+x).classList.toggle('hidden',x!==t);
-    const nb=document.getElementById('nav-'+x);if(nb)nb.classList.toggle('active',x===t);
-  });
-  if(t==='cal')renderCal();
-  if(t==='cust')renderCust();
-  if(t==='inv')renderInv();
-  if(t==='set')renderSet();
-}
-
-/* KALENDER */
-function shiftWeek(dir){weekStart=dir===0?getMonday(new Date()):new Date(weekStart.getTime()+dir*7*86400000);renderCal();}
-function t2m(t){const [h,m]=t.split(':').map(Number);return h*60+m;}
-function renderCal(){
-  const days=['Mandag','Tirsdag','Onsdag','Torsdag','Fredag'];
-  const dates=[];for(let i=0;i<5;i++)dates.push(new Date(weekStart.getTime()+i*86400000));
-  document.getElementById('week-lbl').textContent=dates[0].toLocaleDateString('da-DK')+' – '+dates[4].toLocaleDateString('da-DK');
-  const bayF=document.getElementById('bay-filter').value;
-  let html='<div class="cal-hd">Tid</div>';
-  dates.forEach((d,i)=>html+=`<div class="cal-hd">${days[i]}<div style="font-size:11px;font-weight:400;color:var(--mut)">${d.getDate()}/${d.getMonth()+1}</div></div>`);
-  SLOTS.forEach(slot=>{
-    html+=`<div class="cal-time">${slot}</div>`;
-    dates.forEach((d,di)=>{
-      const ds=fmtDate(d);
-      const isFriClosed=(di===4 && t2m(slot)>=t2m('13:00'));
-      if(isFriClosed){
-        html+=`<div class="cal-cell cal-closed">${slot==='13:00'?'LUKKET (13:00)':''}</div>`;
-      }else{
-        const bks=DB.bookings.filter(b=>b.date===ds && b.start===slot && (bayF==='all'||b.bay===bayF));
-        let inner='';
-        bks.forEach(b=>{
-          const c=DB.customers.find(x=>x.id===b.custId)||{name:'Ukendt',vmodel:'',vreg:''};
-          const span=Math.max(1,(t2m(b.end)-t2m(b.start))/30);
-          const h=span*36-4;
-          const stCls=b.status==='I gang'?'st-igang':b.status==='Færdig'?'st-faerdig':b.status==='Afventer godkendelse'?'st-afventer':'st-booket';
-          inner+=`<div class="bk-block ${stCls}" style="height:${h}px" onclick="event.stopPropagation();openBkModal('${b.id}')">
-            <b>🔒 ${b.status.toUpperCase()}</b> · ${b.bay}<br>
-            ${c.name} (${c.vreg||c.vmodel})<br>
-            <span style="opacity:.9">${b.desc}</span>
-          </div>`;
-        });
-        const clickAttr=USER.role==='tablet'?'':`onclick="openBkModal(null,'${ds}','${slot}')"`;
-        html+=`<div class="cal-cell" ${clickAttr}>${inner}</div>`;
-      }
-    });
-  });
-  document.getElementById('cal-grid').innerHTML=html;
-}
-
-/* BOOKING MODAL */
-function fillTimeSelects(){
-  const s=document.getElementById('bk-start'),e=document.getElementById('bk-end');
-  s.innerHTML=SLOTS.map(t=>`<option>${t}</option>`).join('');
-  e.innerHTML=TIMES.slice(1).map(t=>`<option>${t}</option>`).join('');
-}
-function openBkModal(id,defDate,defStart){
-  const isTab=USER.role==='tablet';
-  if(isTab&&!id)return;
-  fillTimeSelects();
-  document.getElementById('bk-err').classList.add('hidden');
-  document.getElementById('bk-cust').innerHTML='<option value="">-- Vælg kunde --</option>'+DB.customers.map(c=>`<option value="${c.id}">${c.name} (${c.vmodel} · ${c.vreg})</option>`).join('');
-  document.getElementById('bk-task-sel').innerHTML=DB.tasks.map(t=>`<option value="${t.id}">${t.name} (${kr(t.price)})</option>`).join('');
-  const b=id?DB.bookings.find(x=>x.id===id):null;
-  document.getElementById('bk-id').value=b?b.id:'';
-  document.getElementById('bk-title').textContent=isTab?'Bookingdetaljer (Kun visning)':(b?'Arbejdskort & Booking':'Ny booking');
-  document.getElementById('bk-date').value=b?b.date:(defDate||fmtDate(weekStart));
-  document.getElementById('bk-bay').value=b?b.bay:'Plads 1';
-  document.getElementById('bk-start').value=b?b.start:(defStart||'07:00');
-  const defEndIdx=Math.min(TIMES.length-1,TIMES.indexOf(defStart||'07:00')+2);
-  document.getElementById('bk-end').value=b?b.end:TIMES[defEndIdx];
-  document.getElementById('bk-cust').value=b?b.custId:(DB.customers[0]?DB.customers[0].id:'');
-  document.getElementById('bk-status').value=b?b.status:(USER.role==='sales'?'Afventer godkendelse':'Booket');
-  document.getElementById('bk-desc').value=b?b.desc:'';
-  document.getElementById('bk-notes').value=b?b.notes:'';
-  document.getElementById('bk-meta').textContent=b?`Oprettet af: ${b.createdBy||'Ukendt'}`:`Oprettes af: ${USER.name}`;
-  curLines=b?JSON.parse(JSON.stringify(b.lines||[])):[];
-  document.getElementById('bk-cust-wrap').classList.toggle('hidden',isTab);
-  document.getElementById('bk-task-row').classList.toggle('hidden',isTab);
-  document.getElementById('th-price').classList.toggle('hidden',isTab);
-  document.getElementById('th-del').classList.toggle('hidden',isTab);
-  document.getElementById('bk-totals').classList.toggle('hidden',isTab);
-  document.getElementById('bk-save-btn').classList.toggle('hidden',isTab);
-  document.getElementById('bk-del-btn').classList.toggle('hidden',!b||USER.role!=='admin');
-  document.getElementById('bk-inv-btn').classList.toggle('hidden',!b||USER.role!=='admin');
-  document.querySelectorAll('#bk-modal input,#bk-modal select,#bk-modal textarea').forEach(el=>el.disabled=isTab);
-  showCustCard('bk-cust','bk-cinfo');
-  renderBkLines();
-  document.getElementById('bk-modal').classList.remove('hidden');
-}
-function showCustCard(selId,boxId){
-  const cid=document.getElementById(selId).value;
-  const box=document.getElementById(boxId);
-  const c=DB.customers.find(x=>x.id===cid);
-  if(!c){box.classList.add('hidden');return;}
-  if(USER&&USER.role==='tablet'){
-    box.innerHTML=`<b>Kunde:</b> ${c.name}<br><b>Vogn:</b> ${c.vmodel} (${c.vyear}) · Reg: <b>${c.vreg}</b>`;
-  }else{
-    box.innerHTML=`<b>${c.name}</b> ${c.club?'<span class="club-tag">KLUBMEDLEM (-'+DB.settings.disc+'%)</span>':''}<br>
-      Tlf: ${c.phone} · ${c.email}<br>
-      <b>Fast vogn:</b> ${c.vmodel} (${c.vyear}) · Reg: <b>${c.vreg}</b> · Stel: ${c.vvin||'-'}`;
-  }
-  box.classList.remove('hidden');
-  renderBkLines();
-}
-function addBkLineFromTask(){
-  const tid=document.getElementById('bk-task-sel').value;
-  const t=DB.tasks.find(x=>x.id===tid);if(!t)return;
-  curLines.push({desc:t.name,qty:1,price:t.price});
-  if(!document.getElementById('bk-desc').value)document.getElementById('bk-desc').value=t.name;
-  renderBkLines();
-}
-function renderBkLines(){
-  const isTab=USER&&USER.role==='tablet';
-  const tb=document.getElementById('bk-lines');
-  tb.innerHTML=curLines.map((l,i)=>isTab
-    ?`<tr><td>${l.desc}</td><td>${l.qty}</td></tr>`
-    :`<tr>
-      <td><input value="${l.desc}" onchange="curLines[${i}].desc=this.value"></td>
-      <td><input type="number" min="1" value="${l.qty}" onchange="curLines[${i}].qty=Number(this.value);renderBkLines()"></td>
-      <td><input type="number" value="${l.price}" onchange="curLines[${i}].price=Number(this.value);renderBkLines()"></td>
-      <td><button class="btn-d" style="padding:4px 7px" onclick="curLines.splice(${i},1);renderBkLines()">✕</button></td>
-    </tr>`).join('');
-  if(isTab)return;
-  const c=DB.customers.find(x=>x.id===document.getElementById('bk-cust').value);
-  const sub=curLines.reduce((s,l)=>s+(l.qty*l.price),0);
-  const disc=c&&c.club?sub*(DB.settings.disc/100):0;
-  const tot=(sub-disc)*1.25;
-  document.getElementById('bk-totals').innerHTML=`Subtotal: ${kr(sub)}${disc?` · Klubrabat: -${kr(disc)}`:''} · <b>Inkl. 25% moms: ${kr(tot)}</b>`;
-}
-function saveBk(){
-  if(USER.role==='tablet')return;
-  const err=document.getElementById('bk-err');err.classList.add('hidden');
-  const id=document.getElementById('bk-id').value;
-  const date=document.getElementById('bk-date').value;
-  const bay=document.getElementById('bk-bay').value;
-  const start=document.getElementById('bk-start').value;
-  const end=document.getElementById('bk-end').value;
-  const custId=document.getElementById('bk-cust').value;
-  const dow=new Date(date+'T12:00:00').getDay();
-  if(!date||!custId){err.textContent='Vælg både dato og kunde.';err.classList.remove('hidden');return;}
-  if(dow===0||dow===6){err.textContent='Værkstedet holder lukket i weekenden (Man–Fre).';err.classList.remove('hidden');return;}
-  if(t2m(end)<=t2m(start)){err.textContent='Sluttid skal være efter starttid.';err.classList.remove('hidden');return;}
-  if(dow===5 && t2m(end)>t2m('13:00')){err.textContent='Fredag lukker værkstedet kl. 13:00.';err.classList.remove('hidden');return;}
-  const clash=DB.bookings.find(b=>b.id!==id && b.date===date && b.bay===bay && t2m(start)<t2m(b.end) && t2m(end)>t2m(b.start));
-  if(clash){err.textContent=`Tidsrummet er allerede BOOKET på ${bay} (${clash.start}–${clash.end}). Vælg anden tid eller plads.`;err.classList.remove('hidden');return;}
-  const obj={
-    id:id||'b'+Date.now(),date,bay,start,end,custId,
-    status:document.getElementById('bk-status').value,
-    desc:document.getElementById('bk-desc').value||'Værkstedsopgave',
-    notes:document.getElementById('bk-notes').value,
-    createdBy:id?(DB.bookings.find(x=>x.id===id).createdBy||USER.name):USER.name,
-    lines:curLines
-  };
-  if(id){const i=DB.bookings.findIndex(x=>x.id===id);DB.bookings[i]=obj;}else DB.bookings.push(obj);
-  saveDB();closeM('bk-modal');renderCal();
-}
-function delBk(){
-  const id=document.getElementById('bk-id').value;
-  if(!confirm('Slet denne booking?'))return;
-  DB.bookings=DB.bookings.filter(x=>x.id!==id);
-  saveDB();closeM('bk-modal');renderCal();
-}
-function bkToInv(){
-  const id=document.getElementById('bk-id').value;
-  const b=DB.bookings.find(x=>x.id===id);if(!b)return;
-  const c=DB.customers.find(x=>x.id===b.custId);
-  const no='2026-'+String(DB.nextInv++).padStart(3,'0');
-  DB.invoices.unshift({id:'i'+Date.now(),no,date:fmtDate(new Date()),custId:b.custId,discPct:c&&c.club?DB.settings.disc:0,status:'Kladde',lines:JSON.parse(JSON.stringify(b.lines||[]))});
-  b.status='Færdig';
-  saveDB();closeM('bk-modal');showTab('inv');
-}
-
-/* KUNDER */
-function renderCust(){
-  if(USER.role==='tablet')return;
-  const q=(document.getElementById('cust-q').value||'').toLowerCase();
-  const list=DB.customers.filter(c=>(c.name+c.phone+c.vmodel+c.vreg).toLowerCase().includes(q));
-  document.getElementById('cust-tb').innerHTML=list.map(c=>`<tr>
-    <td><b>${c.name}</b><div style="font-size:11px;color:var(--mut)">${c.adr||''}</div></td>
-    <td>${c.phone}<div style="font-size:11px;color:var(--mut)">${c.email||''}</div></td>
-    <td><b>${c.vmodel||'-'}</b> (${c.vyear||'-'})<div style="font-size:11px;color:var(--mut)">Reg: ${c.vreg||'-'}</div></td>
-    <td>${c.club?'<span class="club-tag">JA (-'+DB.settings.disc+'%)</span>':'Nej'}</td>
-    <td><button class="btn-s" onclick="openCustModal('${c.id}')">Rediger</button></td>
-  </tr>`).join('');
-}
-function openCustModal(id){
-  if(USER.role==='tablet')return;
-  const c=id?DB.customers.find(x=>x.id===id):null;
-  document.getElementById('c-id').value=c?c.id:'';
-  document.getElementById('c-name').value=c?c.name:'';
-  document.getElementById('c-phone').value=c?c.phone:'';
-  document.getElementById('c-email').value=c?c.email:'';
-  document.getElementById('c-adr').value=c?c.adr:'';
-  document.getElementById('c-club').checked=c?!!c.club:false;
-  document.getElementById('c-vmodel').value=c?c.vmodel:'';
-  document.getElementById('c-vyear').value=c?c.vyear:'';
-  document.getElementById('c-vreg').value=c?c.vreg:'';
-  document.getElementById('c-vvin').value=c?c.vvin:'';
-  document.getElementById('cust-modal').classList.remove('hidden');
-}
-function saveCust(){
-  const id=document.getElementById('c-id').value;
-  const name=document.getElementById('c-name').value.trim();
-  if(!name)return alert('Indtast kundenavn');
-  const obj={id:id||'c'+Date.now(),name,phone:document.getElementById('c-phone').value,email:document.getElementById('c-email').value,adr:document.getElementById('c-adr').value,club:document.getElementById('c-club').checked,vmodel:document.getElementById('c-vmodel').value,vyear:document.getElementById('c-vyear').value,vreg:document.getElementById('c-vreg').value,vvin:document.getElementById('c-vvin').value};
-  if(id){const i=DB.customers.findIndex(x=>x.id===id);DB.customers[i]=obj;}else DB.customers.push(obj);
-  saveDB();closeM('cust-modal');renderCust();
-}
-
-/* FAKTURAER */
-function renderInv(){
-  document.getElementById('inv-tb').innerHTML=DB.invoices.map(inv=>{
-    const c=DB.customers.find(x=>x.id===inv.custId)||{name:'Ukendt',vmodel:'',vreg:''};
-    const sub=(inv.lines||[]).reduce((s,l)=>s+l.qty*l.price,0);
-    const disc=sub*((inv.discPct||0)/100);
-    const tot=(sub-disc)*1.25;
-    return `<tr>
-      <td><b>${inv.no}</b></td><td>${inv.date}</td>
-      <td>${c.name}<div style="font-size:11px;color:var(--mut)">${c.vmodel} · ${c.vreg}</div></td>
-      <td><b>${kr(tot)}</b></td><td>${inv.status}</td>
-      <td><button class="btn-p" onclick="printInv('${inv.id}')">Udskriv / PDF</button></td>
-    </tr>`;
-  }).join('');
-}
-function openInvModal(){
-  const c=DB.customers[0];if(!c)return alert('Opret en kunde først');
-  const no='2026-'+String(DB.nextInv++).padStart(3,'0');
-  DB.invoices.unshift({id:'i'+Date.now(),no,date:fmtDate(new Date()),custId:c.id,discPct:c.club?DB.settings.disc:0,status:'Kladde',lines:[{desc:DB.tasks[0]?.name||'Værkstedstime',qty:1,price:DB.tasks[0]?.price||695}]});
-  saveDB();renderInv();
-}
-function printInv(id){
-  const inv=DB.invoices.find(x=>x.id===id);if(!inv)return;
-  const c=DB.customers.find(x=>x.id===inv.custId)||{name:'',adr:'',vmodel:'',vreg:''};
-  const s=DB.settings;
-  const sub=(inv.lines||[]).reduce((sum,l)=>sum+l.qty*l.price,0);
-  const disc=sub*((inv.discPct||0)/100);
-  const net=sub-disc,vat=net*0.25,tot=net+vat;
-  document.getElementById('print-area').innerHTML=`
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:20px">
-      <div>${s.logo?`<img src="${s.logo}" style="max-height:60px;margin-bottom:6px"><br>`:''}<h2>${s.co}</h2><div>${s.adr} · CVR: ${s.cvr}</div></div>
-      <div style="text-align:right"><h1>FAKTURA</h1><div>Nr: <b>${inv.no}</b></div><div>Dato: ${inv.date}</div></div>
-    </div>
-    <div style="margin-bottom:20px"><b>Kunde:</b> ${c.name}<br>${c.adr||''}<br><b>Vogn:</b> ${c.vmodel} · Reg.nr.: ${c.vreg}</div>
-    <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
-      <thead><tr style="border-bottom:1px solid #000"><th>Beskrivelse</th><th>Antal</th><th>Stykpris</th><th style="text-align:right">Beløb</th></tr></thead>
-      <tbody>${(inv.lines||[]).map(l=>`<tr style="border-bottom:1px solid #ddd"><td>${l.desc}</td><td>${l.qty}</td><td>${kr(l.price)}</td><td style="text-align:right">${kr(l.qty*l.price)}</td></tr>`).join('')}</tbody>
-    </table>
-    <div style="text-align:right;line-height:1.7">
-      Subtotal eks. moms: ${kr(sub)}<br>
-      ${disc?`Klubrabat (${inv.discPct}%): -${kr(disc)}<br>`:''}
-      Moms (25%): ${kr(vat)}<br>
-      <b style="font-size:17px">At betale inkl. moms: ${kr(tot)}</b>
-    </div>`;
-  window.print();
-}
-
-/* INDSTILLINGER, BRUGERE & LOGO */
-function renderSet(){
-  document.getElementById('s-co').value=DB.settings.co;
-  document.getElementById('s-cvr').value=DB.settings.cvr;
-  document.getElementById('s-adr').value=DB.settings.adr;
-  document.getElementById('s-disc').value=DB.settings.disc;
-  document.getElementById('task-tb').innerHTML=DB.tasks.map((t,i)=>`<tr><td>${t.name}</td><td>${kr(t.price)}</td><td><button class="btn-d" style="padding:4px 8px" onclick="DB.tasks.splice(${i},1);saveDB();renderSet()">Slet</button></td></tr>`).join('');
-  document.getElementById('usr-tb').innerHTML=DB.users.map(u=>{
-    const r=ROLE_INFO[u.role]||ROLE_INFO.tablet;
-    return `<tr>
-      <td><b>${u.name}</b></td>
-      <td>${u.email}</td>
-      <td><span class="badge ${r.cls}">${r.lbl}</span></td>
-      <td><input value="${u.pass}" style="width:90px;padding:4px 6px" onchange="updUserPass('${u.id}',this.value)"></td>
-      <td><button class="btn-d" style="padding:4px 8px" onclick="delUser('${u.id}')">Slet</button></td>
-    </tr>`;
-  }).join('');
-}
-function addUser(){
-  const name=document.getElementById('u-name').value.trim();
-  const email=document.getElementById('u-email').value.trim().toLowerCase();
-  const pass=document.getElementById('u-pass').value.trim();
-  const role=document.getElementById('u-role').value;
-  if(!name||!email||!pass)return alert('Udfyld navn, login og adgangskode.');
-  if(DB.users.some(u=>u.email.toLowerCase()===email))return alert('Dette login findes allerede.');
-  DB.users.push({id:'u'+Date.now(),name,email,pass,role});
-  document.getElementById('u-name').value='';document.getElementById('u-email').value='';document.getElementById('u-pass').value='';
-  saveDB();renderSet();renderQuickLogin();
-}
-function updUserPass(id,val){
-  const u=DB.users.find(x=>x.id===id);
-  if(u&&val.trim()){u.pass=val.trim();saveDB();}
-}
-function delUser(id){
-  const u=DB.users.find(x=>x.id===id);if(!u)return;
-  if(USER&&u.id===USER.id)return alert('Du kan ikke slette dig selv mens du er logget ind.');
-  if(u.role==='admin'&&DB.users.filter(x=>x.role==='admin').length<=1)return alert('Der skal altid være mindst én værkfører.');
-  if(!confirm(`Slet brugeren ${u.name}?`))return;
-  DB.users=DB.users.filter(x=>x.id!==id);
-  saveDB();renderSet();renderQuickLogin();
-}
-function saveSettings(){
-  DB.settings.co=document.getElementById('s-co').value;
-  DB.settings.cvr=document.getElementById('s-cvr').value;
-  DB.settings.adr=document.getElementById('s-adr').value;
-  DB.settings.disc=Number(document.getElementById('s-disc').value)||0;
-  saveDB();applyBrand();alert('Indstillinger gemt!');
-}
-function uploadLogo(inp){
-  const f=inp.files[0];if(!f)return;
-  const r=new FileReader();
-  r.onload=e=>{
-    const img=new Image();
-    img.onload=()=>{
-      const c=document.createElement('canvas');const max=240;
-      const scale=Math.min(1,max/img.width,max/img.height);
-      c.width=img.width*scale;c.height=img.height*scale;
-      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-      DB.settings.logo=c.toDataURL('image/png');
-      saveDB();applyBrand();alert('Firmalogo gemt!');
-    };
-    img.src=e.target.result;
-  };
-  r.readAsDataURL(f);
-}
-function clearLogo(){DB.settings.logo='';saveDB();applyBrand();}
-function addTask(){
-  const n=document.getElementById('t-name').value.trim(),p=Number(document.getElementById('t-price').value);
-  if(!n||!p)return;
-  DB.tasks.push({id:'t'+Date.now(),name:n,price:p});
-  document.getElementById('t-name').value='';document.getElementById('t-price').value='';
-  saveDB();renderSet();
-}
-function exportData(){
-  const a=document.createElement('a');
-  a.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(DB,null,2));
-  a.download='vaerkstedsplanner-backup.json';a.click();
-}
-function resetDemo(){if(confirm('Nulstil alt til eksempeldata?')){DB=defaultDB();saveDB();applyBrand();renderSet();renderQuickLogin();}}
-function closeM(id){document.getElementById(id).classList.add('hidden');}
-
-loadDB();
-</script>
-</body>
-</html>
+const firebaseConfig={
+  apiKey:"AIzaSyCM2B5IkUxmX5PYzurycxfUBiexzEPZXS8",
+  authDomain:"vaerkstedsplanner.firebaseapp.com",
+  projectId:"vaerkstedsplanner",
+  storageBucket:"vaerkstedsplanner.firebasestorage.app",
+  messagingSenderId:"14288933
+  
