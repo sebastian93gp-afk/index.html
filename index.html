@@ -83,13 +83,11 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <div id="login-err" class="err-box hidden"></div>
       <label>Brugernavn / E-mail</label>
       <input id="l-email" type="text" placeholder="fx mads@vaerksted.dk">
-      <label>Adgangskode (test: 1234)</label>
+      <label>Adgangskode</label>
       <input id="l-pass" type="password" placeholder="••••">
       <button class="btn-p" style="width:100%;margin-top:12px;padding:10px" onclick="doLogin()">Log ind</button>
-      <p style="text-align:center;font-size:11px;color:var(--mut);margin:16px 0 6px;font-weight:700">HURTIG-LOGIN TIL TEST (KLIK PÅ EN ROLLE)</p>
-      <button class="quick-btn" onclick="quickLogin('admin')"><div><b>Mads (Værkfører)</b><div style="font-size:11px;color:var(--mut)">Fuld adgang: Kalender, Kunder, Faktura, Logo</div></div><span class="badge b-admin">VÆRKFØRER</span></button>
-      <button class="quick-btn" onclick="quickLogin('sales')"><div><b>Peter (Sælger)</b><div style="font-size:11px;color:var(--mut)">Booker tider, opretter kunder & vogne</div></div><span class="badge b-sales">SÆLGER</span></button>
-      <button class="quick-btn" onclick="quickLogin('tablet')"><div><b>Værksted (Tablet)</b><div style="font-size:11px;color:var(--mut)">Kun visning af kalender & bookinger (intet kundekartotek)</div></div><span class="badge b-tab">TABLET</span></button>
+      <p style="text-align:center;font-size:11px;color:var(--mut);margin:16px 0 6px;font-weight:700">HURTIG-LOGIN (KLIK PÅ EN BRUGER)</p>
+      <div id="quick-list"></div>
     </div>
   </div>
 </div>
@@ -165,6 +163,29 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
 
     <!-- INDSTILLINGER -->
     <section id="tab-set" class="hidden">
+      <div class="card">
+        <h3>Brugeradministration</h3>
+        <div class="grid2" style="margin:8px 0">
+          <div><label>Navn</label><input id="u-name" placeholder="fx Henrik (Sælger)"></div>
+          <div><label>Brugernavn / E-mail</label><input id="u-email" placeholder="fx henrik@vaerksted.dk"></div>
+          <div><label>Adgangskode</label><input id="u-pass" type="text" placeholder="fx 4321"></div>
+          <div><label>Rolle</label>
+            <select id="u-role">
+              <option value="admin">Værkfører (Fuld adgang)</option>
+              <option value="sales">Sælger (Booking & Kunder)</option>
+              <option value="tablet">Tablet (Kun kalendervisning)</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn-p" onclick="addUser()">+ Opret bruger</button>
+        <div style="overflow-x:auto;margin-top:12px">
+          <table>
+            <thead><tr><th>Navn</th><th>Login</th><th>Rolle</th><th>Kode</th><th>Handling</th></tr></thead>
+            <tbody id="usr-tb"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="grid2">
         <div class="card">
           <h3>Firmaoplysninger & Logo</h3>
@@ -290,11 +311,11 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
 <div id="print-area"></div>
 
 <script>
-const KEY='vp_compact_v1';
-const USERS={
-  admin:{name:'Mads (Værkfører)',email:'mads@vaerksted.dk',role:'admin',lbl:'Værkfører'},
-  sales:{name:'Peter (Sælger)',email:'peter@vaerksted.dk',role:'sales',lbl:'Sælger'},
-  tablet:{name:'Værksted (Tablet)',email:'tablet@vaerksted.dk',role:'tablet',lbl:'Tablet'}
+const KEY='vp_compact_v2';
+const ROLE_INFO={
+  admin:{lbl:'VÆRKFØRER',cls:'b-admin',desc:'Fuld adgang: Kalender, Kunder, Faktura, Brugere'},
+  sales:{lbl:'SÆLGER',cls:'b-sales',desc:'Booker tider, opretter kunder & vogne'},
+  tablet:{lbl:'TABLET',cls:'b-tab',desc:'Kun visning af kalender & bookinger'}
 };
 const TIMES=[];
 for(let h=6;h<=14;h++){TIMES.push(pad(h)+':00');if(h<=14)TIMES.push(pad(h)+':30');}
@@ -307,12 +328,21 @@ function getMonday(d){const x=new Date(d);const day=x.getDay();const diff=x.getD
 function fmtDate(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
 function kr(n){return Number(n||0).toLocaleString('da-DK',{minimumFractionDigits:2,maximumFractionDigits:2})+' kr.';}
 
+function defaultUsers(){
+  return [
+    {id:'u1',name:'Mads (Værkfører)',email:'mads@vaerksted.dk',pass:'1234',role:'admin'},
+    {id:'u2',name:'Peter (Sælger)',email:'peter@vaerksted.dk',pass:'1234',role:'sales'},
+    {id:'u3',name:'Værksted (Tablet)',email:'tablet@vaerksted.dk',pass:'1234',role:'tablet'}
+  ];
+}
+
 function defaultDB(){
   const mon=fmtDate(weekStart);
   const tue=fmtDate(new Date(weekStart.getTime()+86400000));
   const fri=fmtDate(new Date(weekStart.getTime()+4*86400000));
   return {
     settings:{co:'Nordisk Caravan & Vognværksted ApS',cvr:'DK-38492011',adr:'Industrivej 14, 6700 Esbjerg',disc:10,logo:''},
+    users:defaultUsers(),
     tasks:[
       {id:'t1',name:'Gastest inkl. certifikat',price:895},
       {id:'t2',name:'Fugttest inkl. rapport',price:795},
@@ -340,7 +370,9 @@ function defaultDB(){
 
 function loadDB(){
   try{const raw=localStorage.getItem(KEY);DB=raw?JSON.parse(raw):defaultDB();}catch(e){DB=defaultDB();}
+  if(!DB.users||!DB.users.length)DB.users=defaultUsers();
   applyBrand();
+  renderQuickLogin();
 }
 function saveDB(){try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){alert('Kunne ikke gemme lokalt (tjek om inkognito er slået til).');}}
 function applyBrand(){
@@ -354,16 +386,26 @@ function applyBrand(){
 }
 
 /* LOGIN */
+function renderQuickLogin(){
+  document.getElementById('quick-list').innerHTML=DB.users.map(u=>{
+    const r=ROLE_INFO[u.role]||ROLE_INFO.tablet;
+    return `<button class="quick-btn" onclick="quickLogin('${u.id}')"><div><b>${u.name}</b><div style="font-size:11px;color:var(--mut)">${r.desc}</div></div><span class="badge ${r.cls}">${r.lbl}</span></button>`;
+  }).join('');
+}
 function doLogin(){
   const em=document.getElementById('l-email').value.trim().toLowerCase();
   const pw=document.getElementById('l-pass').value.trim();
   const err=document.getElementById('login-err');
-  if(!em||!pw){err.textContent='Udfyld både e-mail og adgangskode (eller brug hurtig-login herunder).';err.classList.remove('hidden');return;}
-  if(pw!=='1234'){err.textContent='Forkert adgangskode (brug 1234 til test).';err.classList.remove('hidden');return;}
-  const found=Object.values(USERS).find(u=>u.email===em)||USERS.admin;
+  err.classList.add('hidden');
+  if(!em||!pw){err.textContent='Udfyld både brugernavn/e-mail og adgangskode.';err.classList.remove('hidden');return;}
+  const found=DB.users.find(u=>u.email.toLowerCase()===em && u.pass===pw);
+  if(!found){err.textContent='Forkert brugernavn eller adgangskode.';err.classList.remove('hidden');return;}
   startSession(found);
 }
-function quickLogin(k){startSession(USERS[k]);}
+function quickLogin(uid){
+  const u=DB.users.find(x=>x.id===uid);
+  if(u)startSession(u);
+}
 function startSession(u){
   USER=u;
   document.getElementById('login-view').classList.add('hidden');
@@ -375,7 +417,7 @@ function startSession(u){
   document.getElementById('btn-new-bk').classList.toggle('hidden',isTab);
   showTab('cal');
 }
-function logout(){USER=null;document.getElementById('app-view').classList.add('hidden');document.getElementById('login-view').classList.remove('hidden');}
+function logout(){USER=null;renderQuickLogin();document.getElementById('app-view').classList.add('hidden');document.getElementById('login-view').classList.remove('hidden');}
 
 /* TABS */
 function showTab(t){
@@ -636,13 +678,46 @@ function printInv(id){
   window.print();
 }
 
-/* INDSTILLINGER & LOGO */
+/* INDSTILLINGER, BRUGERE & LOGO */
 function renderSet(){
   document.getElementById('s-co').value=DB.settings.co;
   document.getElementById('s-cvr').value=DB.settings.cvr;
   document.getElementById('s-adr').value=DB.settings.adr;
   document.getElementById('s-disc').value=DB.settings.disc;
   document.getElementById('task-tb').innerHTML=DB.tasks.map((t,i)=>`<tr><td>${t.name}</td><td>${kr(t.price)}</td><td><button class="btn-d" style="padding:4px 8px" onclick="DB.tasks.splice(${i},1);saveDB();renderSet()">Slet</button></td></tr>`).join('');
+  document.getElementById('usr-tb').innerHTML=DB.users.map(u=>{
+    const r=ROLE_INFO[u.role]||ROLE_INFO.tablet;
+    return `<tr>
+      <td><b>${u.name}</b></td>
+      <td>${u.email}</td>
+      <td><span class="badge ${r.cls}">${r.lbl}</span></td>
+      <td><input value="${u.pass}" style="width:90px;padding:4px 6px" onchange="updUserPass('${u.id}',this.value)"></td>
+      <td><button class="btn-d" style="padding:4px 8px" onclick="delUser('${u.id}')">Slet</button></td>
+    </tr>`;
+  }).join('');
+}
+function addUser(){
+  const name=document.getElementById('u-name').value.trim();
+  const email=document.getElementById('u-email').value.trim().toLowerCase();
+  const pass=document.getElementById('u-pass').value.trim();
+  const role=document.getElementById('u-role').value;
+  if(!name||!email||!pass)return alert('Udfyld navn, login og adgangskode.');
+  if(DB.users.some(u=>u.email.toLowerCase()===email))return alert('Dette login findes allerede.');
+  DB.users.push({id:'u'+Date.now(),name,email,pass,role});
+  document.getElementById('u-name').value='';document.getElementById('u-email').value='';document.getElementById('u-pass').value='';
+  saveDB();renderSet();renderQuickLogin();
+}
+function updUserPass(id,val){
+  const u=DB.users.find(x=>x.id===id);
+  if(u&&val.trim()){u.pass=val.trim();saveDB();}
+}
+function delUser(id){
+  const u=DB.users.find(x=>x.id===id);if(!u)return;
+  if(USER&&u.id===USER.id)return alert('Du kan ikke slette dig selv mens du er logget ind.');
+  if(u.role==='admin'&&DB.users.filter(x=>x.role==='admin').length<=1)return alert('Der skal altid være mindst én værkfører.');
+  if(!confirm(`Slet brugeren ${u.name}?`))return;
+  DB.users=DB.users.filter(x=>x.id!==id);
+  saveDB();renderSet();renderQuickLogin();
 }
 function saveSettings(){
   DB.settings.co=document.getElementById('s-co').value;
@@ -681,7 +756,7 @@ function exportData(){
   a.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(DB,null,2));
   a.download='vaerkstedsplanner-backup.json';a.click();
 }
-function resetDemo(){if(confirm('Nulstil alt til eksempeldata?')){DB=defaultDB();saveDB();applyBrand();renderSet();}}
+function resetDemo(){if(confirm('Nulstil alt til eksempeldata?')){DB=defaultDB();saveDB();applyBrand();renderSet();renderQuickLogin();}}
 function closeM(id){document.getElementById(id).classList.add('hidden');}
 
 loadDB();
