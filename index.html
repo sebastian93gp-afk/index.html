@@ -541,8 +541,7 @@ function jumpToWeek(val){
 function getWorkday(d){const x=new Date(d);x.setHours(0,0,0,0);if(x.getDay()===6)x.setDate(x.getDate()+2);if(x.getDay()===0)x.setDate(x.getDate()+1);return x;}
 function setCalMode(m){
   calMode=m;
-  const wn=getWeekNo(curDay);fillWeekJump(curDay.getFullYear(),wn);
-document.getElementById('week-lbl').textContent='Uge '+wn+' · '+dn[curDay.getDay()]+' '+curDay.toLocaleDateString('da-DK');
+  document.getElementById('btn-v-week').className=m==='week'?'btn-p':'btn-s';
   document.getElementById('btn-v-day').className=m==='day'?'btn-p':'btn-s';
   document.getElementById('bay-filter').classList.toggle('hidden',m==='day');
   renderCal();
