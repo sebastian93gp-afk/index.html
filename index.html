@@ -105,6 +105,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <div class="brand">
       <img id="hdr-logo" class="hidden" alt="Logo">
       <span id="hdr-co">VærkstedsPlanner</span>
+          <input id="top-search" type="search" placeholder="🔍 Søg kundenr., reg.nr., navn..." style="max-width:220px;padding:6px 10px;font-size:13px" onkeydown="if(event.key==='Enter'){quickSearch(this.value);this.blur();}">
     </div>
     <nav>
       <button id="nav-cal" class="active" onclick="showTab('cal')">Kalender</button>
@@ -1222,8 +1223,54 @@ async function openTestOverview(){
     </div>`;
   }).join('');
 }
+  /* AUTOMATISK KUNDENUMMER & HURTIG SØGNING */
+function ensureCustNos(){
+  if(!DB||!DB.customers)return false;
+  let max=Math.max(1000,(DB.nextCustNo||1001)-1,...DB.customers.map(c=>Number(c.custNo)||0));
+  let changed=false;
+  DB.customers.forEach(c=>{
+    if(!c.custNo){c.custNo=++max;changed=true;}
+  });
+  if(changed)DB.nextCustNo=max+1;
+  return changed;
+}
+const _origSaveDB=saveDB;
+saveDB=function(){ensureCustNos();_origSaveDB();};
+
+function quickSearch(q){
+  ensureCustNos();
+  q=(q||'').trim().toLowerCase();
+  if(!q)return;
+  const custs=DB.customers.filter(c=>
+    String(c.custNo||'').toLowerCase().includes(q)||
+    (c.name||'').toLowerCase().includes(q)||
+    (c.vreg||'').toLowerCase().includes(q)||
+    (c.vmodel||'').toLowerCase().includes(q)||
+    (c.tlf||c.phone||'').toLowerCase().includes(q)
+  );
+  document.getElementById('hist-title').textContent='🔍 Søgeresultater for "'+q+'"';
+  const el=document.getElementById('hist-body');
+  if(!custs.length){
+    el.innerHTML='<p style="color:var(--mut)">Ingen kunder eller vogne matchede din søgning.</p>';
+  }else{
+    el.innerHTML=custs.map(c=>{
+      const bks=DB.bookings.filter(b=>b.custId===c.id).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+      return `<div style="padding:10px 0;border-bottom:1px solid #e2e8f0">
+        <div class="row between">
+          <div><b>#${c.custNo||'-'} · ${c.name}</b> · ${c.vmodel||'Ukendt vogn'} <b>(${c.vreg||'Uden reg.nr.'})</b>
+          <div style="font-size:12px;color:var(--mut)">${c.tlf||c.phone||''} ${c.adr?'· '+c.adr:''}</div></div>
+        </div>
+        ${bks.length?`<div style="margin-top:6px;font-size:12px;color:var(--mut)"><b>Seneste bookinger:</b><br>${bks.map(b=>`• ${b.date}: ${b.desc} (${b.bay} – ${b.status})`).join('<br>')}</div>`:'<div style="margin-top:4px;font-size:12px;color:var(--mut)">Ingen bookinger endnu.</div>'}
+      </div>`;
+    }).join('');
+  }
+  document.getElementById('hist-modal').classList.remove('hidden');
+}
+  
   
 loadDB();
+setTimeout(()=>{if(ensureCustNos())saveDB();},1500);
+  setTimeout(checkQrBk,1200);): 
 </script>
 </body>
 </html>
