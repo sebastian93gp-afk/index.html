@@ -271,7 +271,11 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     </div>
     <div id="bk-cust-wrap">
       <label>Kunde</label>
-      <select id="bk-cust" onchange="showCustCard('bk-cust','bk-cinfo')"></select>
+      <div style="position:relative">
+  <input id="live-cust-inp" type="text" autocomplete="off" placeholder="Skriv navn eller tlf. for at søge kunde..." oninput="liveCustSearch(this.value)">
+  <div id="live-cust-res" class="hidden" style="position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid var(--bdr);border-radius:6px;z-index:50;max-height:240px;overflow-y:auto;box-shadow:0 8px 20px rgba(0,0,0,.12)"></div>
+      </div>
+      <select id="bk-cust" class="hidden" onchange="showCustCard('bk-cust','bk-cinfo')"></select>
     </div>
     <div id="bk-cinfo" class="info-box hidden"></div>
     <div class="grid2">
@@ -383,6 +387,25 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <div id="hist-body"></div>
   </div>
   </div>
+  <div id="new-cust-dlg" class="modal-bg hidden" onclick="this.classList.add('hidden')">
+  <div class="modal" style="max-width:460px" onclick="event.stopPropagation()">
+    <h3>Kunde ikke fundet i systemet</h3>
+    <p id="nc-info" style="font-size:13px;color:var(--mut);margin:6px 0 12px 0"></p>
+    <label>Navn</label>
+    <input id="nc-name" type="text" placeholder="Fulde navn">
+    <label>Telefonnummer</label>
+    <input id="nc-tlf" type="tel" placeholder="Telefonnummer">
+    <label>Vognmodel</label>
+    <input id="nc-vmodel" type="text" placeholder="F.eks. Hobby / Kabe / Adria">
+    <label>Reg. nr. / Nr.plade</label>
+    <input id="nc-vreg" type="text" placeholder="Reg. nr.">
+    <div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px">
+      <button type="button" class="btn-s" onclick="document.getElementById('new-cust-dlg').classList.add('hidden')">Annuller</button>
+      <button type="button" class="btn-p" onclick="saveNewCustFromDlg()">Opret og vælg kunde</button>
+    </div>
+  </div>
+  </div>
+  
   
   
 <!-- PRINT AREA -->
@@ -719,6 +742,8 @@ function openBkModal(id,defDate,defStart,defBay){
   document.getElementById('bk-del-btn').classList.toggle('hidden',!b||USER.role!=='admin');
   document.getElementById('bk-inv-btn').classList.toggle('hidden',!b||USER.role!=='admin');
   document.querySelectorAll('#bk-modal input,#bk-modal select,#bk-modal textarea').forEach(el=>el.disabled=isTab);
+  if(document.getElementById('live-cust-inp'))document.getElementById('live-cust-inp').value='';
+if(document.getElementById('live-cust-res'))document.getElementById('live-cust-res').classList.add('hidden');
   showCustCard('bk-cust','bk-cinfo');
   renderBkLines();
   document.getElementById('scan-type').disabled=false;
@@ -858,6 +883,7 @@ function renderInv(){
       <td><b>${kr(tot)}</b></td><td>${inv.status}</td>
       <td class="row" style="gap:6px">
         <button class="btn-p" onclick="printInv('${inv.id}')">Udskriv / PDF</button>
+                  <button class="btn-s" onclick="mailInv('${inv.id}')">✉️ Mail</button>
         <button class="btn-d" onclick="delInv('${inv.id}')">Slet</button>
       </td>
     </tr>`;
@@ -1416,6 +1442,117 @@ function saveInvStyle(){
   };
 })();
   setTimeout(loadInvStyleUI,1900);
+  /* SEND FAKTURA PÅ MAIL */
+function mailInv(invId){
+  const inv=(DB.invoices||[]).find(x=>x.id===invId);
+  if(!inv)return;
+  const c=(DB.customers||[]).find(x=>x.id===inv.custId)||{};
+  const to=(c.email||c.mail||'').trim();
+  const lines=inv.lines||[];
+  const sub=typeof inv.total==='number'?inv.total:lines.reduce((s,l)=>s+(Number(l.qty)||0)*(Number(l.price)||0),0);
+  const co=(DB.settings&&DB.settings.co)||'Esbjerg Caravan Center';
+  const subj=encodeURIComponent(`Faktura ${inv.no||''} – ${co}`);
+  const txtLines=lines.map(l=>`• ${l.desc||l.name||'Vare'} (${l.qty||1} stk.): ${Math.round((Number(l.qty)||0)*(Number(l.price)||0)).toLocaleString('da-DK')} kr.`).join('\n');
+  const body=encodeURIComponent(
+`Hej ${c.name||'kunde'},
+
+Hermed fremsendes faktura ${inv.no||''} dateret ${inv.date||''} vedrørende ${c.vmodel||'din vogn'} (${c.vreg||''}).
+
+Specifikation:
+${txtLines||'(Se vedhæftede faktura)'}
+
+Samlet beløb: ${Math.round(sub).toLocaleString('da-DK')} kr.
+
+Husk at vedhæfte PDF-udgaven af fakturaen, hvis du har gemt den via PDF-knappen.
+
+Med venlig hilsen
+${co}`
+  );
+  if(!to&&!confirm('Kunden har ingen e-mailadresse registreret på kundekortet. Vil du åbne mailprogrammet alligevel og udfylde modtageren manuelt?'))return;
+  window.location.href=`mailto:${encodeURIComponent(to)}?subject=${subj}&body=${body}`;
+}
+
+/* LEVENDE KUNDESØGNING (TLF/NAVN) + OPRET-DIALOG */
+let _pendingNewCust={name:'',tlf:''};
+function liveCustSearch(val){
+  const box=document.getElementById('live-cust-res');
+  if(!box)return;
+  const q=(val||'').trim().toLowerCase();
+  if(!q){box.classList.add('hidden');box.innerHTML='';return;}
+  if(typeof ensureCustNos==='function')ensureCustNos();
+  const matches=(DB.customers||[]).filter(c=>
+    (c.name||'').toLowerCase().includes(q)||
+    String(c.tlf||c.phone||'').toLowerCase().includes(q)||
+    (c.vreg||'').toLowerCase().includes(q)||
+    String(c.custNo||'').toLowerCase().includes(q)
+  ).slice(0,8);
+  const isNum=/^[+\d\s()-]{4,}$/.test((val||'').trim());
+  _pendingNewCust={name:isNum?'':val.trim(),tlf:isNum?val.trim():''};
+  let html='';
+  if(matches.length){
+    html+=matches.map(c=>`
+      <div style="padding:8px 10px;border-bottom:1px solid #e2e8f0;cursor:pointer" onclick="pickLiveCust('${c.id}')">
+        <b>#${c.custNo||'-'} · ${c.name}</b> · <span style="color:var(--mut)">${c.tlf||c.phone||''}</span>
+        <div style="font-size:12px;color:var(--mut)">${c.vmodel||'Ukendt vogn'} ${c.vreg?'('+c.vreg+')':''}</div>
+      </div>`).join('');
+  }
+  html+=`
+    <div style="padding:8px 10px;background:#f8fafc;cursor:pointer;font-weight:600" onclick="openNewCustPrompt()">
+      ➕ Opret "${val.trim()}" som ny kunde...
+    </div>`;
+  box.innerHTML=html;
+  box.classList.remove('hidden');
+}
+function pickLiveCust(custId){
+  const c=(DB.customers||[]).find(x=>x.id===custId);
+  if(!c)return;
+  const sel=document.getElementById('b-cust')||document.getElementById('bk-cust');
+  if(sel){
+    if(![...sel.options].some(o=>o.value===c.id)){
+      const opt=document.createElement('option');opt.value=c.id;opt.textContent=c.name;sel.appendChild(opt);
+    }
+    sel.value=c.id;
+    sel.dispatchEvent(new Event('change'));
+  }
+  const inp=document.getElementById('live-cust-inp');
+  if(inp)inp.value=`${c.name} (${c.tlf||c.phone||''})`;
+  const box=document.getElementById('live-cust-res');
+  if(box)box.classList.add('hidden');
+}
+function openNewCustPrompt(){
+  const box=document.getElementById('live-cust-res');
+  if(box)box.classList.add('hidden');
+  document.getElementById('nc-info').textContent='Kunden er ikke registreret i systemet endnu. Udfyld oplysningerne herunder for at oprette kunden med det samme:';
+  document.getElementById('nc-name').value=_pendingNewCust.name||'';
+  document.getElementById('nc-tlf').value=_pendingNewCust.tlf||'';
+  document.getElementById('nc-vmodel').value='';
+  document.getElementById('nc-vreg').value='';
+  document.getElementById('new-cust-dlg').classList.remove('hidden');
+}
+function saveNewCustFromDlg(){
+  const name=document.getElementById('nc-name').value.trim();
+  const tlf=document.getElementById('nc-tlf').value.trim();
+  if(!name&&!tlf)return alert('Indtast mindst navn eller telefonnummer.');
+  if(typeof ensureCustNos==='function')ensureCustNos();
+  const nextNo=DB.nextCustNo||(Math.max(1000,...(DB.customers||[]).map(c=>Number(c.custNo)||0))+1);
+  DB.nextCustNo=nextNo+1;
+  const id='c_'+Date.now();
+  const newC={
+    id,
+    custNo:nextNo,
+    name:name||('Kunde '+tlf),
+    tlf,
+    phone:tlf,
+    vmodel:document.getElementById('nc-vmodel').value.trim(),
+    vreg:document.getElementById('nc-vreg').value.trim()
+  };
+  if(!DB.customers)DB.customers=[];
+  DB.customers.push(newC);
+  saveDB();
+  document.getElementById('new-cust-dlg').classList.add('hidden');
+  pickLiveCust(id);
+}
+  
   
   
 loadDB();
