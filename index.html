@@ -173,6 +173,16 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
 
     <!-- INDSTILLINGER -->
     <section id="tab-set" class="hidden">
+        <div id="svc-hours-box" class="card" style="margin-top:12px">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h4 style="margin:0">Timeantal pr. service (til kalender)</h4>
+      <button type="button" class="btn-p" onclick="saveServiceHoursSettings()">Gem timeantal</button>
+    </div>
+    <div style="font-size:12px;color:var(--mut);margin-bottom:8px">
+      Angiv hvor mange timer hver service som udgangspunkt skal afsætte i kalenderen (f.eks. stort eftersyn = 4 timer, gas- og fugttest = 1 time).
+    </div>
+    <div id="svc-hours-list"></div>
+        </div>
       <div class="card">
         <h3>Brugeradministration</h3>
         <div class="grid2" style="margin:8px 0">
@@ -269,6 +279,29 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
       <div><label>Starttid</label><select id="bk-start"></select></div>
       <div><label>Sluttid</label><select id="bk-end"></select></div>
     </div>
+    <div style="margin-top:6px">
+  <label>Varighed (Timer + Kvarter)</label>
+  <div class="row" style="gap:8px">
+    <select id="bk-dur-h" onchange="applyDurSelectorsToEnd()" style="flex:1">
+      <option value="0">0 timer</option>
+      <option value="1" selected>1 time</option>
+      <option value="2">2 timer</option>
+      <option value="3">3 timer</option>
+      <option value="4">4 timer</option>
+      <option value="5">5 timer</option>
+      <option value="6">6 timer</option>
+      <option value="7">7 timer</option>
+      <option value="8">8 timer</option>
+    </select>
+    <select id="bk-dur-m" onchange="applyDurSelectorsToEnd()" style="flex:1">
+      <option value="0" selected>0 min (hel time)</option>
+      <option value="15">15 min (0,25 t)</option>
+      <option value="30">30 min (0,5 t)</option>
+      <option value="45">45 min (0,75 t)</option>
+    </select>
+  </div>
+</div>
+
     <div id="bk-cust-wrap">
       <label>Kunde</label>
       <div style="position:relative">
@@ -757,6 +790,7 @@ function openBkModal(id,defDate,defStart,defBay){
   document.getElementById('bk-start').value=b?b.start:(defStart||'07:00');
   const defEndIdx=Math.min(TIMES.length-1,TIMES.indexOf(defStart||'07:00')+2);
   document.getElementById('bk-end').value=b?b.end:TIMES[defEndIdx];
+    if(typeof syncDurFromStartEnd==='function')syncDurFromStartEnd();
   document.getElementById('bk-cust').value=b?b.custId:(DB.customers[0]?DB.customers[0].id:'');
   document.getElementById('bk-status').value=b?b.status:(USER.role==='sales'?'Afventer godkendelse':'Booket');
   document.getElementById('bk-desc').value=b?b.desc:'';
@@ -986,6 +1020,7 @@ function renderSet(){
       <td><button class="btn-d" style="padding:4px 8px" onclick="delUser('${u.id}')">Slet</button></td>
     </tr>`;
   }).join('');
+    if(typeof renderServiceHoursSettings==='function')renderServiceHoursSettings();
 }
 function addUser(){
   const name=document.getElementById('u-name').value.trim();
@@ -1647,6 +1682,130 @@ function addSparePartLine(){
   if(priceEl)priceEl.value='';
   if(typeof renderBkLines==='function')renderBkLines();
 }
+  /* VARIGHED (TIMER + KVARTER) & SERVICE-TIMEANTAL */
+function getTaskHours(task){
+  if(!task)return 0;
+  const h=Number(task.hours!=null?task.hours:task.durationHours);
+  return (!isNaN(h)&&h>0)?h:0;
+}
+
+function addMinutesToTimeStr(startStr, mins){
+  if(!startStr||!startStr.includes(':'))return startStr;
+  const [hh,mm]=startStr.split(':').map(Number);
+  if(isNaN(hh)||isNaN(mm))return startStr;
+  const total=Math.max(0, hh*60 + mm + Math.round(mins));
+  const endH=Math.floor(total/60);
+  const endM=total%60;
+  const pad=n=>String(n).padStart(2,'0');
+  const candidate=`${pad(endH)}:${pad(endM)}`;
+  if(typeof TIMES!=='undefined'&&Array.isArray(TIMES)&&TIMES.length){
+    return TIMES.find(t=>t>=candidate)||TIMES[TIMES.length-1];
+  }
+  return candidate;
+}
+
+function setDurationSelectorsFromHours(hours){
+  const hEl=document.getElementById('bk-dur-h');
+  const mEl=document.getElementById('bk-dur-m');
+  if(!hEl||!mEl)return;
+  const totalMins=Math.max(0, Math.round((Number(hours)||0)*60));
+  const hrs=Math.floor(totalMins/60);
+  const mins=Math.round((totalMins%60)/15)*15;
+  hEl.value=String(Math.min(12, hrs + (mins===60?1:0)));
+  mEl.value=String(mins===60?0:mins);
+}
+
+function syncDurFromStartEnd(){
+  const startEl=document.getElementById('bk-start');
+  const endEl=document.getElementById('bk-end');
+  if(!startEl||!endEl||!startEl.value||!endEl.value)return;
+  const [sh,sm]=startEl.value.split(':').map(Number);
+  const [eh,em]=endEl.value.split(':').map(Number);
+  if(isNaN(sh)||isNaN(eh))return;
+  const diffMins=Math.max(15, (eh*60+em)-(sh*60+sm));
+  setDurationSelectorsFromHours(diffMins/60);
+}
+
+function applyDurSelectorsToEnd(){
+  const startEl=document.getElementById('bk-start');
+  const endEl=document.getElementById('bk-end');
+  const hEl=document.getElementById('bk-dur-h');
+  const mEl=document.getElementById('bk-dur-m');
+  if(!startEl||!endEl||!hEl||!mEl||!startEl.value)return;
+  const totalMins=(Number(hEl.value)||0)*60 + (Number(mEl.value)||0);
+  if(totalMins<=0)return;
+  endEl.value=addMinutesToTimeStr(startEl.value, totalMins);
+}
+
+function applyServiceDurationToBooking(taskId){
+  const id=taskId||(document.getElementById('bk-task-sel')&&document.getElementById('bk-task-sel').value);
+  const t=(DB.tasks||[]).find(x=>String(x.id)===String(id));
+  const hrs=getTaskHours(t);
+  if(!hrs)return;
+  setDurationSelectorsFromHours(hrs);
+  applyDurSelectorsToEnd();
+}
+
+function renderServiceHoursSettings(){
+  const box=document.getElementById('svc-hours-list');
+  if(!box)return;
+  const tasks=DB.tasks||[];
+  if(!tasks.length){
+    box.innerHTML='<div style="font-size:12px;color:var(--mut)">Ingen services/opgaver fundet i prislisten endnu.</div>';
+    return;
+  }
+  box.innerHTML=tasks.map(t=>{
+    const curH=getTaskHours(t);
+    return `
+      <div class="row" style="justify-content:space-between;align-items:center;padding:6px 8px;border-bottom:1px solid var(--bdr);gap:10px">
+        <div style="flex:1"><b>${t.name||'Service'}</b></div>
+        <div class="row" style="align-items:center;gap:6px">
+          <input type="number" step="0.25" min="0" data-svc-hours-id="${t.id}" value="${curH}" style="width:86px">
+          <span style="font-size:12px;color:var(--mut)">timer</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function saveServiceHoursSettings(){
+  const inputs=document.querySelectorAll('[data-svc-hours-id]');
+  if(!inputs.length||!Array.isArray(DB.tasks))return;
+  inputs.forEach(inp=>{
+    const tid=inp.getAttribute('data-svc-hours-id');
+    const t=DB.tasks.find(x=>String(x.id)===String(tid));
+    if(t){
+      const val=Number(inp.value);
+      t.hours=(!isNaN(val)&&val>=0)?val:0;
+    }
+  });
+  saveDB();
+  alert('Timeantal pr. service er gemt.');
+}
+
+(function hookDurationAndServices(){
+  const origOpenSet=window.openSettings;
+  if(typeof origOpenSet==='function'){
+    window.openSettings=function(){
+      origOpenSet.apply(this,arguments);
+      renderServiceHoursSettings();
+    };
+  }
+  const startInp=document.getElementById('bk-start');
+  if(startInp)startInp.addEventListener('change',applyDurSelectorsToEnd);
+  const endInp=document.getElementById('bk-end');
+  if(endInp)endInp.addEventListener('change',syncDurFromStartEnd);
+  const taskSel=document.getElementById('bk-task-sel');
+  if(taskSel)taskSel.addEventListener('change',()=>applyServiceDurationToBooking(taskSel.value));
+  if(typeof addBkLineFromTask==='function'){
+    const origAdd=addBkLineFromTask;
+    window.addBkLineFromTask=function(){
+      const tid=document.getElementById('bk-task-sel')&&document.getElementById('bk-task-sel').value;
+      origAdd.apply(this,arguments);
+      applyServiceDurationToBooking(tid);
+    };
+  }
+})();
+  
   
   
   
