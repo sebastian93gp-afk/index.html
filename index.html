@@ -417,6 +417,8 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     <input id="nc-name" type="text" placeholder="Fulde navn">
     <label>Telefonnummer</label>
     <input id="nc-tlf" type="tel" placeholder="Telefonnummer">
+    <label>E-mail</label>
+    <input id="nc-email" type="email" placeholder="kunde@eksempel.dk">
     <label>Adresse</label>
     <input id="nc-adr" type="text" placeholder="Vej, postnr. og by">
     <label>Vognmodel</label>
@@ -431,6 +433,7 @@ th{background:#f8fafc;color:var(--mut);font-size:12px}
     </div>
   </div>
 </div>
+
 
   
   
@@ -1552,6 +1555,7 @@ function openNewCustPrompt(){
   document.getElementById('nc-info').textContent='Kunden er ikke registreret i systemet endnu. Udfyld oplysningerne herunder for at oprette kunden med det samme:';
   document.getElementById('nc-name').value=_pendingNewCust.name||'';
   document.getElementById('nc-tlf').value=_pendingNewCust.tlf||'';
+  document.getElementById('nc-email').value='';
   document.getElementById('nc-adr').value='';
   document.getElementById('nc-vmodel').value='';
   document.getElementById('nc-vyear').value='';
@@ -1566,6 +1570,7 @@ function saveNewCustFromDlg(){
   const nextNo=DB.nextCustNo||(Math.max(1000,...(DB.customers||[]).map(c=>Number(c.custNo)||0))+1);
   DB.nextCustNo=nextNo+1;
   const id='c_'+Date.now();
+  const email=document.getElementById('nc-email').value.trim();
   const adr=document.getElementById('nc-adr').value.trim();
   const vyear=document.getElementById('nc-vyear').value.trim();
   const newC={
@@ -1574,6 +1579,7 @@ function saveNewCustFromDlg(){
     name:name||('Kunde '+tlf),
     tlf,
     phone:tlf,
+    email,
     adr,
     address:adr,
     vmodel:document.getElementById('nc-vmodel').value.trim(),
@@ -1586,6 +1592,34 @@ function saveNewCustFromDlg(){
   document.getElementById('new-cust-dlg').classList.add('hidden');
   pickLiveCust(id);
 }
+/* SEND FAKTURA SOM PDF PÅ MAIL */
+function mailInv(invId){
+  const inv=(DB.invoices||[]).find(x=>x.id===invId);
+  if(!inv)return;
+  const c=(DB.customers||[]).find(x=>x.id===inv.custId)||{};
+  const to=(c.email||c.mail||'').trim();
+  const co=(DB.settings&&DB.settings.co)||'Esbjerg Caravan Center';
+  const subj=encodeURIComponent(`Faktura ${inv.no||''} (PDF) – ${co}`);
+  const body=encodeURIComponent(
+`Hej ${c.name||'kunde'},
+
+Hermed fremsendes faktura ${inv.no||''} dateret ${inv.date||''} vedrørende ${c.vmodel||'din vogn'} (${c.vreg||''}) som PDF.
+
+(Vedhæft den gemte PDF-faktura til denne mail.)
+
+Med venlig hilsen
+${co}`
+  );
+  if(!to&&!confirm('Kunden har ingen e-mailadresse registreret på kundekortet. Vil du åbne mailprogrammet alligevel og udfylde modtageren manuelt?'))return;
+  if(typeof printInv==='function'){
+    printInv(invId);
+  }else if(typeof window.print==='function'){
+    window.print();
+  }
+  setTimeout(()=>{
+    window.location.href=`mailto:${encodeURIComponent(to)}?subject=${subj}&body=${body}`;
+  },350);
+} 
   /* TILFØJ RESERVEDEL (ANTAL, DEL NAVN, PRIS + MOMS) */
 function addSparePartLine(){
   const qtyEl=document.getElementById('sp-qty');
